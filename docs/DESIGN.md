@@ -191,6 +191,8 @@ numbers means re-running the bench and updating the README from the new results.
 | O4 | REST exposes per-attempt `started_at_ms` and `ended_at_ms` from the coordinator's own clock. Optional client-supplied `job_id` on submit, so both systems share one id | G7 | Small |
 | O5 | Pass `attempt` to `Runtime.run`. Make the agent refuse to start rather than fall back to `process` unless that is explicitly requested | G9, G5 | Small |
 
+O1 and O5 landed in milestone 2. O2 and O3 land in milestone 3, and O4 in milestone 4.
+
 Per-job limits deliberately do **not** go through the coordinator. The agent fetches them
 from the backend, and enforces its own hard ceilings either way. That leaves the wire
 protocol and `JobSpec` unchanged.
