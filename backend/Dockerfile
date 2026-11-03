@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12.11-slim-bookworm
+
+WORKDIR /app
+COPY pyproject.toml ./
+COPY omarket ./omarket
+RUN pip install --no-cache-dir . && useradd --system --uid 10001 omarket
+
+USER omarket
+EXPOSE 8000
+HEALTHCHECK --interval=2s --timeout=2s --retries=15 \
+    CMD python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/healthz', timeout=1)"
+ENTRYPOINT ["uvicorn", "omarket.app:app", "--host", "0.0.0.0", "--port", "8000"]

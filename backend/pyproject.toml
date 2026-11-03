@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omarket-backend"
+version = "0.1.0"
+description = "O-Market backend: accounts, credits, job ownership"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.162.0",
+    "httpx==0.28.1",
+    "psycopg[binary,pool]==3.3.7",
+    "uvicorn==0.54.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0", "ruff==0.17.3"]
+
+[tool.setuptools]
+packages = ["omarket"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
