@@ -1,0 +1,151 @@
+# The whole O-Market stack, for local use:
+#
+#   docker compose up --build
+#
+# Website: http://localhost:8000   Grafana: :3000   Prometheus: :9090
+# Every port is published on 127.0.0.1 only.
+# Change them with WEB_PORT, PROMETHEUS_PORT and GRAFANA_PORT.
+#
+# Networks are what keep the engine private (docs/DESIGN.md §3):
+#   edge     outside: the proxy and hosts. Hosts can reach nothing but the proxy.
+#   private  no route out: the proxy, backend, database, coordinator, monitoring.
+#   ops      only so the operator's dashboards can publish a port.
+
+name: omarket
+
+x-demo-host: &demo-host
+  image: ${ORCH_WORKER_IMAGE:-orch-worker:dev}
+  networks: [edge]
+  depends_on:
+    secrets-init: { condition: service_completed_successfully }
+    web: { condition: service_healthy }
+  volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+    - worker-secrets:/run/omarket:ro
+  # Root because of the socket, as in the engine: a non-root user with socket
+  # access would be no safer. The agent's own exit codes mean retrying is
+  # pointless, so never restart (orchestration-platform DESIGN.md §4.2).
+  user: root
+  restart: "no"
+
+services:
+  # Generates each secret once, so that nothing secret is committed and
+  # `docker compose up` needs no setup. `down -v` discards them.
+  secrets-init:
+    image: alpine:3.20
+    network_mode: none
+    volumes:
+      - private-secrets:/private
+      - worker-secrets:/worker
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        for file in /private/database_password /worker/cluster_token; do
+          [ -s "$$file" ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$$file"
+          chmod 444 "$$file"
+        done
+
+  web:
+    build: ./web
+    image: omarket-web:dev
+    networks: [edge, private]
+    ports: ["127.0.0.1:${WEB_PORT:-8000}:8000"]
+    depends_on: [backend, coordinator]
+
+  backend:
+    build: ./backend
+    image: omarket-backend:dev
+    networks: [private]
+    environment:
+      DATABASE_URL: postgresql://omarket@postgres:5432/omarket
+      DATABASE_PASSWORD_FILE: /run/omarket/database_password
+      COORDINATOR_ADMIN_URL: http://coordinator:8081
+    volumes:
+      - private-secrets:/run/omarket:ro
+    depends_on:
+      secrets-init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17.6-alpine
+    networks: [private]
+    environment:
+      POSTGRES_USER: omarket
+      POSTGRES_DB: omarket
+      POSTGRES_PASSWORD_FILE: /run/omarket/database_password
+    volumes:
+      - private-secrets:/run/omarket:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U omarket -d omarket"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    depends_on:
+      secrets-init: { condition: service_completed_successfully }
+
+  # REST and /metrics on 8081, reachable only on the private network. Workers
+  # connect to 8080 through the proxy. Neither port is published.
+  coordinator:
+    image: ${ORCH_COORDINATOR_IMAGE:-orch-coordinator:dev}
+    networks: [private]
+    command: ["--port", "8080", "--admin-port", "8081",
+              "--token-file", "/run/omarket/cluster_token", "--db", "/var/lib/orch/orch.db"]
+    volumes:
+      - worker-secrets:/run/omarket:ro
+      - coordinator-data:/var/lib/orch
+    depends_on:
+      secrets-init: { condition: service_completed_successfully }
+    restart: "no"
+
+  # Two demo hosts. They connect through the proxy, exactly as a stranger's
+  # machine would. Milestone 3 gives each its own token.
+  demo-host-1:
+    <<: *demo-host
+    command: [--coordinator, "ws://web:8000/v1/workers", --node-id, demo-host-1, --slots, "2",
+              --profile, /app/profiles/cpu.json, --token-file, /run/omarket/cluster_token]
+
+  demo-host-2:
+    <<: *demo-host
+    command: [--coordinator, "ws://web:8000/v1/workers", --node-id, demo-host-2, --slots, "2",
+              --profile, /app/profiles/cpu.json, --token-file, /run/omarket/cluster_token]
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    networks: [private, ops]
+    volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    depends_on: [coordinator]
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    networks: [private, ops]
+    environment:
+      # Anonymous and read-only, with no login form: this is the operator's
+      # local dashboard, on 127.0.0.1, and never routed through the proxy.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/orch.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    depends_on: [prometheus]
+
+networks:
+  edge: {}
+  private:
+    internal: true
+  ops: {}
+
+volumes:
+  private-secrets:
+  worker-secrets:
+  postgres-data:
+  coordinator-data:

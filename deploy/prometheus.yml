@@ -1,0 +1,9 @@
+# Internal operator dashboard. Customers never see this (docs/DESIGN.md §10).
+global:
+  scrape_interval: 1s
+  evaluation_interval: 1s
+
+scrape_configs:
+  - job_name: coordinator
+    static_configs:
+      - targets: ["coordinator:8081"]  # the admin port
