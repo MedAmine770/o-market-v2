@@ -8,3 +8,4 @@ dist/
 *.tsbuildinfo
 .env
 .DS_Store
+*.egg-info/
