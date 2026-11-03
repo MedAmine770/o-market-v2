@@ -1,0 +1,27 @@
+# The only entry point from outside (docs/DESIGN.md §3). The coordinator's REST
+# and /metrics are on a separate port that nothing here routes to. The explicit
+# 404s stop those paths falling through to the website's index.html, which would
+# answer 200 and make a probe look like a success.
+{
+	admin off
+}
+
+:8000 {
+	handle /v1/workers {
+		reverse_proxy coordinator:8080
+	}
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle /v1/* {
+		respond 404
+	}
+	handle /metrics {
+		respond 404
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
