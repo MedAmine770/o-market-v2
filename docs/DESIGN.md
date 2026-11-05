@@ -1,7 +1,7 @@
 # Design: O-Market v2
 
-Status: **Accepted, milestone 1. The decisions in §12 are final unless the log says
-otherwise. This document describes the target, and nothing here is built yet.** Guiding
+Status: **The MVP is built. This document describes the full design, and §14 lists what
+the MVP built and what it deferred. Where they differ, §14 is what runs today.** Guiding
 priorities: maturity and simplicity.
 
 O-Market is a website where people rent out idle computers or rent compute to run jobs,
@@ -443,8 +443,13 @@ scheduled check and exposes its result.
 | D11 | Published GHCR images pinned by digest | Fast first `compose up`, and the host one-liner needs a published image anyway. Adds a release workflow to the orchestrator |
 | D12 | Local only for v1, plus a LAN test from a second machine if available | A public site means real strangers' code and needs TLS |
 | D13 | Job safety limits move from milestone 6 to milestone 4 | No version ever runs a job without them |
+| D14 | **Basic MVP first:** O2–O4 deferred, one flat price (§14) | Get a working product in front of people, then harden it |
+| D15 | Bill from the backend's own clock until O4 exists | A host can't inflate it by reporting a false duration, and it needs no engine change. It is less exact (§14) |
+| D16 | Worker backoff capped below the recovery window (O6) | Reconnecting workers reclaim their jobs instead of having them rerun |
 
 ## 13. Milestones
+
+The MVP (§14) replaced milestones 3 to 5 below. They remain as the route to the full design.
 
 Adjusted from the original plan. Engine changes land where they're first needed, and job
 safety moves earlier, so no version ever runs a job without limits.
@@ -457,3 +462,32 @@ safety moves earlier, so no version ever runs a job without limits.
 | 4 | Jobs end to end | O4 done. Marketplace runtime with limits. Submit → run → settle → download. Reconciler crash tests. Mutation checks on ownership |
 | 5 | Website | Renter and host pages, live status and logs, clean UI, browser tests |
 | 6 | Polish and ship | Disk watchdog, abuse limits, demo script and GIF, LAN test if a second machine is available, README with real results and limitations |
+
+## 14. The MVP: what is built and what is deferred
+
+### Built
+
+Accounts and sessions; the full ledger (§6); Python and image jobs with live status, logs,
+cancel and download; renter and host pages; the reconciler (§5.2); and an agent that runs
+every job with no network, 1 CPU, 1 GiB of memory, 256 processes and a time limit, as a
+non-root user with no capabilities.
+
+### Where it differs from the design
+
+| Design | MVP | Consequence |
+|---|---|---|
+| Per-host tokens on the coordinator (O2) | Hosts have their own tokens for the backend, which hands each agent **one shared cluster token** | **A host's token can be used to join as any node id, so it could evict another host.** It can't be paid for that host's jobs without running them, and the backend checks host tokens on every upload. Fine for a local demo, not for strangers |
+| Pause and revoke (O2, O3) | Neither exists. Hosts stop sharing with `docker rm -f omarket-host` | Deleting a host's access can't be done from the site |
+| Billing from coordinator timestamps (O4) | From when the backend first sees `running` until it sees the end | Up to about 1 s over, rounded up, so short jobs cost a little more than they ran. An outage of the backend bills the renter for that time, up to the hold |
+| Rate card with sizes (D8) | One flat price, 1 credit per second, one job size | |
+| Input files through a manifest | The script travels in the job's command, limit 48 KiB | Scripts only, no input files |
+| Logs to 10 MiB, streamed by offset | Capped at 1 MiB, and the page reloads them each second | |
+
+### Not built yet
+
+A login rate limit; a retention policy for output and logs; removal of a container left by a
+crashed agent; the disk watchdog (§8.2), so a job can still fill a host's disk during its
+time limit; a published agent image. The install command names a local image, and `--server`
+assumes Docker Desktop, so **it works on the machine running the stack but not yet from a
+second machine**, which the LAN test needs.
+
