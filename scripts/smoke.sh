@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Brings up the whole stack and checks it end to end. Most of all, it checks
-# from the outside that the coordinator's REST API can't be reached.
+# from the outside that the coordinator's REST API can't be reached, and that a
+# job runs end to end with its credits moving correctly.
 #
-#   scripts/smoke.sh     (tears the stack and its volumes down afterwards)
+#   scripts/smoke.sh     (deletes the stack and its volumes, before and afterwards)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -79,15 +80,22 @@ worker_port_has_no_rest() {  # the coordinator's 8080 directly, from the proxy's
     [ "$(compose exec -T web wget -q -S -O /dev/null http://coordinator:8080/v1/jobs 2>&1 \
         | grep -c ' 404 ')" -ge 1 ]
 }
-wrong_token_exit_code() {
+wrong_cluster_token_exit_code() {
     local code=0
     compose run --rm --no-deps --entrypoint sh demo-host-1 -c \
         'CLUSTER_TOKEN=wrong-token exec orch-worker --coordinator ws://web:8000/v1/workers \
          --node-id intruder --profile /app/profiles/cpu.json' >/dev/null 2>&1 || code=$?
     echo "$code"
 }
+wrong_host_token_exit_code() {
+    local code=0
+    compose run --rm --no-deps -e OMARKET_TOKEN=wrong-token demo-host-1 \
+        --server http://web:8000 >/dev/null 2>&1 || code=$?
+    echo "$code"
+}
 equals() { [ "$1" = "$2" ]; }
 
+compose down --volumes --remove-orphans >/dev/null 2>&1  # start from nothing
 compose up --build --detach --wait --wait-timeout 300 \
     web backend postgres coordinator demo-host-1 demo-host-2 prometheus grafana
 
@@ -119,6 +127,45 @@ expect "a host cannot reach the backend" host_cannot_reach backend 8000
 expect "a host cannot reach Postgres" host_cannot_reach postgres 5432
 
 echo "--- a worker needs a valid token"
-expect "a wrong token through the proxy exits 3" equals "$(wrong_token_exit_code)" 3
+expect "a wrong cluster token through the proxy exits 3" equals "$(wrong_cluster_token_exit_code)" 3
+expect "a wrong host token exits 3" equals "$(wrong_host_token_exit_code)" 3
+
+echo "--- a job runs end to end, and the credits move"
+jar=$(mktemp); other=$(mktemp)
+api() { curl -fsS -b "$jar" -c "$jar" -H 'Content-Type: application/json' "$@"; }
+api "$SITE/api/auth/signup" -d '{"email": "smoke@example.com", "password": "smoke-password"}' >/dev/null
+expect "a new account has its signup credits" equals "$(api "$SITE/api/me" | jq .balance)" 10000
+
+script='import socket
+print("hello from the job")
+open("result.txt", "w").write("42")
+try:
+    socket.create_connection(("1.1.1.1", 53), timeout=2)
+    print("NETWORK REACHED")
+except OSError:
+    print("no network")'
+job=$(jq -n --arg s "$script" '{kind: "python", script: $s, max_runtime_s: 120}' \
+    | api "$SITE/api/jobs" -d @- | jq -r .id)
+expect "submitting holds the maximum" equals "$(api "$SITE/api/me" | jq .balance)" 9880
+job_is_succeeded() { [ "$(api "$SITE/api/jobs/$job" | jq -r .state)" = succeeded ]; }
+check "the job succeeds on a demo host" job_is_succeeded
+
+logs=$(api "$SITE/api/jobs/$job/logs")
+contains() { case "$1" in *"$2"*) return 0;; *) return 1;; esac; }
+expect "its logs reach the renter" contains "$logs" "hello from the job"
+expect "it had no network" contains "$logs" "no network"
+output_has_the_file() { [ "$(api "$SITE/api/jobs/$job/output" | tar -xO output/result.txt)" = 42 ]; }
+expect "its output file downloads" output_has_the_file
+
+cost=$(api "$SITE/api/jobs/$job" | jq .cost)
+expect "it cost at least a credit" test "$cost" -ge 1
+expect "unused credits came back" equals "$(api "$SITE/api/me" | jq .balance)" "$((10000 - cost))"
+curl -fsS -c "$other" -H 'Content-Type: application/json' "$SITE/api/auth/signup" \
+    -d '{"email": "other@example.com", "password": "smoke-password"}' >/dev/null
+expect "another user can't see it" equals \
+    "$(curl -s -o /dev/null -w '%{http_code}' -b "$other" "$SITE/api/jobs/$job")" 404
+ledger_is_healthy() { compose exec -T backend python -m omarket.audit; }
+expect "the ledger passes its audit" ledger_is_healthy
+rm -f "$jar" "$other"
 
 echo "smoke test passed"

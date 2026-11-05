@@ -16,14 +16,15 @@
 name: omarket
 
 x-demo-host: &demo-host
-  image: ghcr.io/medamine770/orch-worker:v0.2.0@sha256:e96640fb13d6423384297d1f65ddea40938352d119e060360050e47c8ad6645f
+  build: ./agent
+  image: omarket-agent:dev
   networks: [edge]
   depends_on:
     secrets-init: { condition: service_completed_successfully }
     web: { condition: service_healthy }
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
-    - worker-secrets:/run/omarket:ro
+    - demo-host-secrets:/run/omarket:ro
   # Root because of the socket, as in the engine: a non-root user with socket
   # access would be no safer. The agent's own exit codes mean retrying is
   # pointless, so never restart (orchestration-platform DESIGN.md §4.2).
@@ -39,12 +40,14 @@ services:
     volumes:
       - private-secrets:/private
       - worker-secrets:/worker
+      - demo-host-secrets:/demo
     command:
       - sh
       - -c
       - |
         set -eu
-        for file in /private/database_password /worker/cluster_token; do
+        for file in /private/database_password /worker/cluster_token \
+                    /demo/demo-host-1 /demo/demo-host-2; do
           [ -s "$$file" ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$$file"
           chmod 444 "$$file"
         done
@@ -64,8 +67,15 @@ services:
       DATABASE_URL: postgresql://omarket@postgres:5432/omarket
       DATABASE_PASSWORD_FILE: /run/omarket/database_password
       COORDINATOR_ADMIN_URL: http://coordinator:8081
+      CLUSTER_TOKEN_FILE: /run/omarket-worker/cluster_token
+      DEMO_HOST_TOKENS_DIR: /run/omarket-demo-hosts
+      # Where a host on this machine finds the site, from inside its container.
+      PUBLIC_AGENT_URL: http://host.docker.internal:${WEB_PORT:-8000}
     volumes:
       - private-secrets:/run/omarket:ro
+      - worker-secrets:/run/omarket-worker:ro
+      - demo-host-secrets:/run/omarket-demo-hosts:ro
+      - blobs:/var/lib/omarket/blobs
     depends_on:
       secrets-init: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
@@ -103,16 +113,14 @@ services:
     restart: "no"
 
   # Two demo hosts. They connect through the proxy, exactly as a stranger's
-  # machine would. Milestone 3 gives each its own token.
+  # machine would, each with its own host token.
   demo-host-1:
     <<: *demo-host
-    command: [--coordinator, "ws://web:8000/v1/workers", --node-id, demo-host-1, --slots, "2",
-              --profile, /app/profiles/cpu.json, --token-file, /run/omarket/cluster_token]
+    command: [--server, "http://web:8000", --slots, "2", --token-file, /run/omarket/demo-host-1]
 
   demo-host-2:
     <<: *demo-host
-    command: [--coordinator, "ws://web:8000/v1/workers", --node-id, demo-host-2, --slots, "2",
-              --profile, /app/profiles/cpu.json, --token-file, /run/omarket/cluster_token]
+    command: [--server, "http://web:8000", --slots, "2", --token-file, /run/omarket/demo-host-2]
 
   prometheus:
     image: prom/prometheus:v3.5.0
@@ -149,5 +157,7 @@ networks:
 volumes:
   private-secrets:
   worker-secrets:
+  demo-host-secrets:
   postgres-data:
+  blobs:
   coordinator-data:
