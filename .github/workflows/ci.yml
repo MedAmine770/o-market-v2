@@ -35,6 +35,43 @@ jobs:
       - run: ruff check .
       - run: pytest -q
 
+  mutation:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17.6-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s
+          --health-timeout 2s --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m venv backend/.venv && backend/.venv/bin/pip install -e "backend[test]"
+      - run: scripts/mutation_check.py
+
+  agent:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install "orch-worker @ git+https://github.com/MedAmine770/orchestration-platform@v0.2.0#subdirectory=worker"
+      - run: pip install -e ".[test]"
+      - run: ruff check .
+      # Against the runner's real Docker: real containers, real limits.
+      - run: pytest -q
+
   web:
     runs-on: ubuntu-24.04
     defaults:
@@ -53,3 +90,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: scripts/smoke.sh
+
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: docker compose up --build --detach --wait --wait-timeout 300 web demo-host-1 demo-host-2
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: e2e
+      # RUN_HOST_INSTALL stays off: on Linux the install command can't reach a site
+      # bound to 127.0.0.1 (see e2e/tests/mvp.spec.ts).
+      - run: npx playwright test
+        working-directory: e2e
+      - if: failure()
+        run: docker compose logs --no-color --tail 60
