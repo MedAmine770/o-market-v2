@@ -4,7 +4,8 @@ FROM python:3.12.11-slim-bookworm
 WORKDIR /app
 COPY pyproject.toml ./
 COPY omarket ./omarket
-RUN pip install --no-cache-dir . && useradd --system --uid 10001 omarket
+RUN pip install --no-cache-dir . && useradd --system --uid 10001 omarket \
+    && mkdir -p /var/lib/omarket/blobs && chown -R omarket /var/lib/omarket
 
 USER omarket
 EXPOSE 8000
