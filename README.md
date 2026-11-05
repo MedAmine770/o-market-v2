@@ -13,11 +13,9 @@ The design, its security limits and the decision log are in [docs/DESIGN.md](doc
 
 ## Run it
 
-Needs Docker with Compose v2. Until the engine's images are published, build them first
-from a checkout of orchestration-platform:
+Needs Docker with Compose v2. The engine's images are pulled, pinned by digest.
 
 ```sh
-(cd path/to/orchestration-platform && CLUSTER_TOKEN=build docker compose build coordinator worker-cpu)
 docker compose up --build
 ```
 

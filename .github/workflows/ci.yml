@@ -50,8 +50,6 @@ jobs:
 
   smoke:
     runs-on: ubuntu-24.04
-    # engine.env pins the published engine images by digest (docs/DESIGN.md D11).
     steps:
       - uses: actions/checkout@v5
-      - run: cat engine.env >> "$GITHUB_ENV"
       - run: scripts/smoke.sh

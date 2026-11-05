@@ -11,10 +11,12 @@
 #   private  no route out: the proxy, backend, database, coordinator, monitoring.
 #   ops      only so the operator's dashboards can publish a port.
 
+# The engine's images are pinned by digest (docs/DESIGN.md D11).
+
 name: omarket
 
 x-demo-host: &demo-host
-  image: ${ORCH_WORKER_IMAGE:-orch-worker:dev}
+  image: ghcr.io/medamine770/orch-worker:v0.2.0@sha256:e96640fb13d6423384297d1f65ddea40938352d119e060360050e47c8ad6645f
   networks: [edge]
   depends_on:
     secrets-init: { condition: service_completed_successfully }
@@ -89,7 +91,7 @@ services:
   # REST and /metrics on 8081, reachable only on the private network. Workers
   # connect to 8080 through the proxy. Neither port is published.
   coordinator:
-    image: ${ORCH_COORDINATOR_IMAGE:-orch-coordinator:dev}
+    image: ghcr.io/medamine770/orch-coordinator:v0.2.0@sha256:6f0df90cc15e5455c4e0ea0b4ea39d376e3e11e9284847e3338efca13a282cd8
     networks: [private]
     command: ["--port", "8080", "--admin-port", "8081",
               "--token-file", "/run/omarket/cluster_token", "--db", "/var/lib/orch/orch.db"]
