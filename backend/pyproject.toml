@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "O-Market backend: accounts, credits, job ownership"
 requires-python = ">=3.12"
 dependencies = [
+    "argon2-cffi==25.1.0",
     "fastapi==0.162.0",
     "httpx==0.28.1",
     "psycopg[binary,pool]==3.3.7",
@@ -15,13 +16,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.2.0", "ruff==0.17.3"]
+test = ["pytest==9.2.0", "pytest-timeout==2.4.0", "ruff==0.17.3"]
 
 [tool.setuptools]
 packages = ["omarket"]
+
+[tool.setuptools.package-data]
+omarket = ["migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]

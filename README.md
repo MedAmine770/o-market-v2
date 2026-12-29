@@ -4,10 +4,9 @@ A website where people rent out their idle computer, or rent compute to run thei
 without touching Docker or monitoring tools beyond one install command. It is built on my
 own engine, [orchestration-platform](https://github.com/MedAmine770/orchestration-platform).
 
-> **Status: milestone 2 of 6.** The stack runs and its private surfaces are tested, but
-> there is no product yet: no accounts, credits or job submission. The hosts in this
-> stack are connected but are never given jobs, because no job may run before the safety
-> limits exist (milestone 4).
+> **Status: a working MVP.** Sign up, run a job in the browser, watch it run, get its output,
+> and see the credits move. It isn't ready for real strangers:
+> [what's missing](docs/DESIGN.md#14-the-mvp-what-is-built-and-what-is-deferred).
 
 The design, its security limits and the decision log are in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -35,20 +34,43 @@ proxy, and it requires a token. Everything else is private: the coordinator's RE
 and metrics are on a separate port that isn't published or routed, and the demo hosts sit
 on a network where the proxy is the only thing they can reach.
 
+## How it works
+
+Renters submit a job, which holds its maximum cost in escrow. The backend passes it to the
+coordinator, which places it on a host. The host's agent runs it in a locked-down container
+and sends logs and output back to the backend. When the job ends, one database transaction
+records the result, pays the host and returns the unused credits. Jobs cost 1 credit a second.
+
+The ledger is double entry and its rules are enforced by Postgres: every transaction sums to
+zero, no balance can go negative, and history can't be edited.
+
 ## Test it
 
 ```sh
-scripts/smoke.sh     # whole stack; stops and deletes its volumes afterwards
+scripts/smoke.sh     # the whole stack; deletes its volumes before and afterwards
 
-cd backend           # needs a real Postgres, see tests/conftest.py
-pip install -e ".[test]" && pytest
+# Backend, and breaking its critical logic on purpose. Both need a real Postgres:
+# see backend/tests/conftest.py for TEST_DATABASE_URL.
+(cd backend && python -m venv .venv && .venv/bin/pip install -e ".[test]" && .venv/bin/pytest)
+scripts/mutation_check.py
+
+# Agent, against real Docker
+(cd agent && pip install "orch-worker @ git+https://github.com/MedAmine770/orchestration-platform@v0.2.0#subdirectory=worker" -e ".[test]" && pytest)
+
+# Browser, against a running stack
+(cd e2e && npm ci && npx playwright install chromium && RUN_HOST_INSTALL=1 npx playwright test)
 ```
 
-The smoke test checks all of this from the outside: REST and metrics are refused through
-the proxy, the attempts created no job, no private service publishes a port, a host
-reaches only the proxy, and a wrong worker token is rejected.
+## Limits
 
-## Security
+Not ready for real users or strangers' code:
 
-Not ready for real users or strangers' code. See [DESIGN.md §8](docs/DESIGN.md).
-Traffic is unencrypted, and all demo hosts currently share one token until milestone 3.
+- **Containers are not strong isolation.** A kernel or container runtime exploit escapes.
+- **A host can read and forge jobs.** It's root on its own machine, and results aren't verified.
+- **All hosts share one worker token underneath,** so a host could impersonate another.
+- **A job can fill a host's disk** during its time limit. Docker accepted a per-container disk
+  quota on the test machine and then ignored it.
+- Traffic is unencrypted, there's one of everything, and credits have no value.
+
+The full list is in [DESIGN.md §8](docs/DESIGN.md) and
+[§14](docs/DESIGN.md#14-the-mvp-what-is-built-and-what-is-deferred).

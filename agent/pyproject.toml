@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "omarket-agent"
+version = "0.1.0"
+description = "Shares this machine on O-Market: the engine's worker plus a locked-down runtime"
+requires-python = ">=3.11"
+# orch-worker comes from the base image in Docker, and from the pinned git tag in tests.
+dependencies = ["httpx==0.28.1", "orch-worker==0.1.0"]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0", "ruff==0.17.3"]
+
+[project.scripts]
+omarket-agent = "omarket_agent.__main__:main"
+
+[tool.setuptools]
+packages = ["omarket_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
