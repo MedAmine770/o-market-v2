@@ -9,3 +9,11 @@ dist/
 .env
 .DS_Store
 *.egg-info/
+
+# Secrets and local configuration. .env.example files are meant to be committed.
+.env.*
+!.env.example
+*.pem
+*.key
+CLAUDE.local.md
+.claude/settings.local.json
