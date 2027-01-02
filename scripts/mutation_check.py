@@ -114,7 +114,7 @@ MUTATIONS = [
      'await conn.execute("DELETE FROM sessions WHERE token_hash = %s", (token_hash(token),))',
      "pass"),
     ("any password logs in", "omarket/auth.py",
-     "await asyncio.to_thread(_hasher.verify, stored, body.password)", "pass"),
+     "await _in_hash_thread(_hasher.verify, stored, body.password)", "pass"),
     ("any host token is accepted", "omarket/agent_api.py",
      '"SELECT id, node_id FROM hosts WHERE token_hash = %s",\n'
      '                (token_hash(header[len("Bearer "):]),)',
