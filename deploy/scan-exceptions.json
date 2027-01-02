@@ -1,17 +1,7 @@
 [
-  {"image": "omarket-web", "package": "github.com/klauspost/compress", "until": "2027-01-31", "why": "compiled into Caddy 2.11.9, the latest release"},
-  {"image": "omarket-web", "package": "golang.org/x/net", "until": "2027-01-31", "why": "compiled into Caddy 2.11.9, the latest release"},
-  {"image": "omarket-web", "package": "stdlib", "until": "2027-01-31", "why": "compiled into Caddy 2.11.9, the latest release"},
-  {"image": "prom/prometheus", "package": "golang.org/x/net", "until": "2027-01-31", "why": "compiled into the latest release; reachable only by the operator"},
-  {"image": "prom/prometheus", "package": "stdlib", "until": "2027-01-31", "why": "compiled into the latest release; reachable only by the operator"},
-  {"image": "grafana/grafana", "package": "busybox", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
-  {"image": "grafana/grafana", "package": "busybox-binsh", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
-  {"image": "grafana/grafana", "package": "libcrypto3", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
-  {"image": "grafana/grafana", "package": "libssl3", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
-  {"image": "grafana/grafana", "package": "ssl_client", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
-  {"image": "grafana/grafana", "package": "zlib", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
-  {"image": "postgres", "package": "busybox", "until": "2027-01-31", "why": "in the latest 17.x image; reachable only by our own services"},
-  {"image": "postgres", "package": "busybox-binsh", "until": "2027-01-31", "why": "in the latest 17.x image; reachable only by our own services"},
-  {"image": "postgres", "package": "krb5-libs", "until": "2027-01-31", "why": "in the latest 17.x image; reachable only by our own services"},
-  {"image": "postgres", "package": "ssl_client", "until": "2027-01-31", "why": "in the latest 17.x image; reachable only by our own services"}
+  {"image": "prom/prometheus", "package": "golang.org/x/net", "flaw": "GO-2026-7051", "until": "2027-01-31", "why": "CPU use on a long invalid hostname. Hostnames here come only from our own scrape configuration. v3.17.0 is the latest release and uses x/net v0.63.0; the fix is in v0.64.0."},
+  {"image": "prom/prometheus", "package": "stdlib", "flaw": "GO-2026-7051", "until": "2027-01-31", "why": "The same hostname flaw in Go's own copy. Hostnames here come only from our own scrape configuration. v3.17.0 is the latest release, built with Go 1.27.4; the fix is in 1.27.5."},
+  {"image": "prom/prometheus", "package": "stdlib", "flaw": "GO-2026-7037", "until": "2027-01-31", "why": "Memory use on a crafted Content-Type header. Only the operator, on loopback, and our own services can send requests. v3.17.0 is the latest release, built with Go 1.27.4; the fix is in 1.27.5."},
+  {"image": "prom/prometheus", "package": "stdlib", "flaw": "GO-2026-7038", "until": "2027-01-31", "why": "CPU and memory use on crafted JSON. Only the operator, on loopback, and our own services can send any. v3.17.0 is the latest release, built with Go 1.27.4; the fix is in 1.27.5."},
+  {"image": "prom/prometheus", "package": "stdlib", "flaw": "GO-2026-7052", "until": "2027-01-31", "why": "Only in Go's reverse proxy, with a malicious server behind it. We don't use Prometheus as a proxy. v3.17.0 is the latest release, built with Go 1.27.4; the fix is in 1.27.5."}
 ]
