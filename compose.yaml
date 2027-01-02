@@ -132,7 +132,8 @@ services:
     user: "70:70"  # the image's postgres user, which owns the data
     tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
     shm_size: 128m
-    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    build: ./deploy/postgres
+    image: omarket-postgres:dev
     networks: [private]
     environment:
       POSTGRES_USER: omarket
@@ -193,7 +194,8 @@ services:
   grafana:
     <<: *contained
     tmpfs: [/tmp, "/var/lib/grafana:uid=472"]
-    image: grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
+    build: ./deploy/grafana
+    image: omarket-grafana:dev
     networks: [private, ops]
     environment:
       # Anonymous and read-only, with no login form: this is the operator's

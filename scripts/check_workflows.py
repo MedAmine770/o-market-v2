@@ -62,7 +62,8 @@ def main() -> int:
     self_test()
     files = sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
     bad = [f"{path.name}: {p}" for path in files for p in problems(path.read_text())]
-    image_files = [ROOT / "compose.yaml", *ROOT.glob("*/Dockerfile"), *files]
+    image_files = [ROOT / "compose.yaml", *ROOT.glob("*/Dockerfile"),
+                   *ROOT.glob("deploy/*/Dockerfile"), *files]
     bad += [f"{path.relative_to(ROOT)}: {p}" for path in image_files
             for p in unpinned_images(path.read_text())]
     print("\n".join(bad) or f"{len(files)} workflow(s) and {len(image_files)} image file(s) follow the rules")
