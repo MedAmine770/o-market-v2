@@ -15,7 +15,20 @@
 
 name: omarket
 
+# What every service starts from: no way to gain privileges, no capabilities, a
+# read-only filesystem, and limits, so that one service can't starve the machine.
+# A service that needs more says so below.
+x-contained: &contained
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  pids_limit: 256
+  mem_limit: 512m
+  memswap_limit: 512m
+  restart: on-failure
+
 x-demo-host: &demo-host
+  <<: *contained
   build: ./agent
   image: omarket-agent:dev
   networks: [edge]
@@ -35,6 +48,9 @@ services:
   # Only this container sees the originals. Each service gets a volume with a copy
   # of just the secrets it uses, which only its own user can read.
   secrets-init:
+    <<: *contained
+    cap_add: [CHOWN]  # to give each copy to its reader
+    restart: "no"
     image: alpine:3.20
     network_mode: none
     volumes:
@@ -64,8 +80,8 @@ services:
           mkdir -p "$$(dirname "/for/$$3")"
           chmod 755 "$$(dirname "/for/$$3")"
           cp "$$2" "/for/$$3.new"
-          chown "$$1" "/for/$$3.new"
           chmod 400 "/for/$$3.new"
+          chown "$$1" "/for/$$3.new"
           mv "/for/$$3.new" "/for/$$3"
         }
         give 70 /private/database_password postgres/database_password
@@ -78,6 +94,8 @@ services:
         give 0 /demo/demo-host-2 demo-host-2/token
 
   web:
+    <<: *contained
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
     build: ./web
     image: omarket-web:dev
     networks: [edge, private]
@@ -85,6 +103,10 @@ services:
     depends_on: [backend, coordinator]
 
   backend:
+    <<: *contained
+    tmpfs: [/tmp]
+    mem_limit: 768m  # four password hashes at a time take 256 MiB (auth.py)
+    memswap_limit: 768m
     build: ./backend
     image: omarket-backend:dev
     networks: [private]
@@ -104,6 +126,10 @@ services:
       postgres: { condition: service_healthy }
 
   postgres:
+    <<: *contained
+    user: "70:70"  # the image's postgres user, which owns the data
+    tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
+    shm_size: 128m
     image: postgres:17.6-alpine
     networks: [private]
     environment:
@@ -124,6 +150,7 @@ services:
   # REST and /metrics on 8081, reachable only on the private network. Workers
   # connect to 8080 through the proxy. Neither port is published.
   coordinator:
+    <<: *contained
     image: ghcr.io/medamine770/orch-coordinator:v0.2.0@sha256:6f0df90cc15e5455c4e0ea0b4ea39d376e3e11e9284847e3338efca13a282cd8
     networks: [private]
     command: ["--port", "8080", "--admin-port", "8081",
@@ -133,7 +160,6 @@ services:
       - coordinator-data:/var/lib/orch
     depends_on:
       secrets-init: { condition: service_completed_successfully }
-    restart: "no"
 
   # Two demo hosts. They connect through the proxy, exactly as a stranger's
   # machine would, each with its own host token.
@@ -143,6 +169,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - demo-host-1-secrets:/run/omarket:ro
+      - /tmp  # on disk: outputs wait here while they upload
 
   demo-host-2:
     <<: *demo-host
@@ -150,8 +177,10 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - demo-host-2-secrets:/run/omarket:ro
+      - /tmp  # on disk: outputs wait here while they upload
 
   prometheus:
+    <<: *contained
     image: prom/prometheus:v3.5.0
     networks: [private, ops]
     volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
@@ -159,6 +188,8 @@ services:
     depends_on: [coordinator]
 
   grafana:
+    <<: *contained
+    tmpfs: [/tmp, "/var/lib/grafana:uid=472"]
     image: grafana/grafana:12.1.1
     networks: [private, ops]
     environment:

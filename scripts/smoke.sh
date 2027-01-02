@@ -151,6 +151,19 @@ before=$(secret_hashes)
 compose run --rm --no-deps secrets-init
 expect "starting again keeps the same secrets" equals "$(secret_hashes)" "$before"
 
+echo "--- every service is contained, and only the agents run as root"
+contained() {  # contained SERVICE UID
+    [ "$(compose exec -T "$1" id -u)" = "$2" ] &&
+        docker inspect "$(compose ps -q "$1")" | jq -e '.[0].HostConfig
+            | (.SecurityOpt | index("no-new-privileges:true")) and .CapDrop == ["ALL"]
+              and (.CapAdd // []) == [] and .ReadonlyRootfs and (.Privileged | not)
+              and .Memory > 0 and .MemorySwap == .Memory and .PidsLimit > 0' >/dev/null
+}
+for service in web:65534 backend:10001 postgres:70 coordinator:1000 prometheus:65534 \
+               grafana:472 demo-host-1:0 demo-host-2:0; do
+    expect "${service%:*} is contained" contained "${service%:*}" "${service#*:}"
+done
+
 echo "--- a host can reach the proxy and nothing else"
 expect "a host reaches the proxy" host_can_reach web 8000
 expect "a host cannot reach the coordinator" host_cannot_reach coordinator 8080
@@ -204,6 +217,24 @@ expect "its 99 MiB file arrives whole" equals \
     "$(api "$SITE/api/jobs/$job/output" | tar -xO output/big.bin | wc -c | tr -d ' ')" 103809024
 expect "its logs are kept up to 1 MiB" equals \
     "$(api "$SITE/api/jobs/$job/logs" | wc -c | tr -d ' ')" 1048576
+
+echo "--- a crashed service comes back by itself"
+crash() {  # kills the service's process from outside, as running out of memory would
+    docker run --rm --pid=host --network none alpine:3.20 \
+        kill -9 "$(docker inspect -f '{{.State.Pid}}' "$(compose ps -q "$1")")"
+}
+both_hosts_connected() {  # asks the coordinator: Prometheus could answer from before the crash
+    [ "$(admin_get /v1/nodes | jq '[.nodes[] | select(.health == "alive")] | length')" = 2 ]
+}
+restarted() { [ "$(docker inspect -f '{{.RestartCount}}' "$(compose ps -q "$1")")" -ge 1 ]; }
+for service in web backend coordinator postgres; do
+    crash "$service"
+    SECONDS=0
+    check "$service was restarted" restarted "$service"
+    check "the site is ready again" ready
+    check "both hosts are connected again" both_hosts_connected
+    expect "within 30 s ($SECONDS s)" test "$SECONDS" -le 30
+done
 
 curl -fsS -c "$other" -H 'Content-Type: application/json' "$SITE/api/auth/signup" \
     -d '{"email": "other@example.com", "password": "smoke-password"}' >/dev/null

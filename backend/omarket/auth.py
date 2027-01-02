@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import re
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -24,6 +25,10 @@ MIN_PASSWORD_LENGTH = 8
 
 router = APIRouter(prefix="/api")
 _hasher = PasswordHasher()
+# Each hash takes 64 MiB. Without a limit, a burst of logins could use up the
+# service's memory (compose.yaml). The rest of the burst waits its turn.
+MAX_HASHES_AT_ONCE = 4
+_hash_threads = ThreadPoolExecutor(MAX_HASHES_AT_ONCE, thread_name_prefix="hash")
 # Verified against when the email is unknown or has no password, so timing doesn't reveal
 # which emails exist. Its password is random, so verifying against it always fails.
 _DUMMY_HASH = _hasher.hash(secrets.token_urlsafe(16))
@@ -37,6 +42,10 @@ class Credentials(BaseModel):
 def token_hash(token: str) -> bytes:
     """Plain SHA-256 is right here: tokens are long and random, not guessable passwords."""
     return hashlib.sha256(token.encode()).digest()
+
+
+async def _in_hash_thread(hash_or_verify, *args):
+    return await asyncio.get_running_loop().run_in_executor(_hash_threads, hash_or_verify, *args)
 
 
 async def _start_session(conn: AsyncConnection, user_id: UUID, request: Request,
@@ -77,7 +86,7 @@ async def signup(body: Credentials, request: Request, response: Response) -> dic
         raise HTTPException(422, "Enter a valid email address.")
     if len(body.password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(422, f"Use at least {MIN_PASSWORD_LENGTH} characters for your password.")
-    password_hash = await asyncio.to_thread(_hasher.hash, body.password)
+    password_hash = await _in_hash_thread(_hasher.hash, body.password)
     grant = request.app.state.settings.signup_grant
     async with request.app.state.pool.connection() as conn, conn.transaction():
         try:
@@ -103,7 +112,7 @@ async def login(body: Credentials, request: Request, response: Response) -> dict
             (body.email.strip(),))).fetchone()
     stored = row["password_hash"] if row and row["password_hash"] else _DUMMY_HASH
     try:
-        await asyncio.to_thread(_hasher.verify, stored, body.password)
+        await _in_hash_thread(_hasher.verify, stored, body.password)
     except VerificationError:
         raise HTTPException(401, "Wrong email or password.") from None
     async with request.app.state.pool.connection() as conn, conn.transaction():
