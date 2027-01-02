@@ -15,11 +15,18 @@ updates:
   - package-ecosystem: docker
     directories: [/web, /backend, /agent]
     schedule: { interval: weekly }
+    # New language versions are changes to make on purpose, not updates.
+    ignore:
+      - { dependency-name: python, update-types: ["version-update:semver-major", "version-update:semver-minor"] }
+      - { dependency-name: node, update-types: ["version-update:semver-major"] }
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
+    # A new major Postgres can't read the old one's data files.
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
   - package-ecosystem: pip
-    directories: [/backend, /agent]
+    directories: [/backend, /agent, /.github]
     schedule: { interval: weekly }
     groups:
       python: { patterns: ["*"], update-types: [minor, patch] }

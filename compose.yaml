@@ -11,7 +11,7 @@
 #   private  no route out: the proxy, backend, database, coordinator, monitoring.
 #   ops      only so the operator's dashboards can publish a port.
 
-# The engine's images are pinned by digest (docs/DESIGN.md D11).
+# Every image is pinned by digest (docs/DESIGN.md D11), and CI scans them all.
 
 name: omarket
 
@@ -51,7 +51,9 @@ services:
     <<: *contained
     cap_add: [CHOWN]  # to give each copy to its reader
     restart: "no"
-    image: alpine:3.20
+    build: ./backend  # only for its shell, so that there is no extra image to keep updated
+    image: omarket-backend:dev
+    user: "0:0"
     network_mode: none
     volumes:
       - private-secrets:/private
@@ -62,7 +64,7 @@ services:
       - backend-secrets:/for/backend
       - demo-host-1-secrets:/for/demo-host-1
       - demo-host-2-secrets:/for/demo-host-2
-    command:
+    entrypoint:
       - sh
       - -c
       - |
@@ -130,7 +132,7 @@ services:
     user: "70:70"  # the image's postgres user, which owns the data
     tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
     shm_size: 128m
-    image: postgres:17.6-alpine
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     networks: [private]
     environment:
       POSTGRES_USER: omarket
@@ -181,7 +183,7 @@ services:
 
   prometheus:
     <<: *contained
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     networks: [private, ops]
     volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
     ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
@@ -190,7 +192,7 @@ services:
   grafana:
     <<: *contained
     tmpfs: [/tmp, "/var/lib/grafana:uid=472"]
-    image: grafana/grafana:12.1.1
+    image: grafana/grafana:12.4.18@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
     networks: [private, ops]
     environment:
       # Anonymous and read-only, with no login form: this is the operator's
