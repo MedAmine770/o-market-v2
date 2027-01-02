@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import tarfile
+import threading
+import time
 import uuid
 
 import docker
@@ -194,6 +197,28 @@ def test_the_memory_limit_kills_the_job(client, monkeypatch):
     assert backend.sealed is not None  # it ran, so the logs still count
 
 
+def test_a_memory_kill_is_reported_even_if_docker_misses_it(client, monkeypatch):
+    """Docker on Linux sometimes never sets OOMKilled."""
+    monkeypatch.setattr(runtime_module, "MEMORY_BYTES", 64 * 1024 * 1024)
+    reload = docker.models.containers.Container.reload
+
+    def reload_without_the_flag(self):
+        reload(self)
+        self.attrs["State"]["OOMKilled"] = False
+
+    monkeypatch.setattr(docker.models.containers.Container, "reload", reload_without_the_flag)
+    outcome, _, _ = execute(client, "x = bytearray(512 * 1024 * 1024); x[::4096] = b'1' * 131072")
+    assert outcome.error == "memory limit exceeded"
+
+
+def test_a_job_cannot_fake_a_memory_kill_by_killing_itself(client):
+    outcome, backend, _ = execute(client, (
+        "import os, signal\n"
+        "os.kill(os.getpid(), signal.SIGKILL)\n"
+        "print('still here')\n"))
+    assert outcome.exit_code == 0 and backend.logs == b"still here\n"
+
+
 def test_the_cpu_limit_is_applied(client):
     _, backend, _ = execute(client, "print(open('/sys/fs/cgroup/cpu.max').read())")
     assert backend.logs.startswith(b"100000 100000")  # one CPU's worth
@@ -247,3 +272,79 @@ def test_output_over_the_cap_is_not_uploaded_and_is_reported(client, monkeypatch
     outcome, backend, _ = execute(client, "open('big', 'wb').write(b'x' * 50_000)")
     assert outcome.error.startswith("output over") and backend.output is None
     assert backend.sealed is not None
+
+
+# ---- nothing keeps running ---------------------------------------------------
+
+def containers_for(client, job_id: str) -> list:
+    return client.containers.list(all=True, filters={"label": f"orch.job_id={job_id}"})
+
+
+def test_a_cancelled_job_stops_and_delivers_nothing(client):
+    """How the coordinator ends a job that ran out of time or was cancelled."""
+    job_id = str(uuid.uuid4())
+    backend = FakeBackend()
+
+    async def scenario():
+        running = asyncio.Event()
+
+        async def on_started(pulled):
+            running.set()
+
+        spec = {"image": IMAGE, "command": ["sleep", "300"], "max_runtime_s": 300}
+        task = asyncio.create_task(MarketplaceRuntime(backend, client).run(job_id, 1, spec, on_started))
+        await asyncio.wait_for(running.wait(), 20)
+        assert [c.status for c in containers_for(client, job_id)] == ["running"]
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 20)
+
+    asyncio.run(scenario())
+    assert containers_for(client, job_id) == []
+    assert backend.sealed is None and backend.output is None
+
+
+def test_cancelling_while_the_container_is_created_leaves_nothing(client):
+    job_id = str(uuid.uuid4())
+    runtime = MarketplaceRuntime(FakeBackend(), client)
+    creating = threading.Event()
+    create = runtime._create
+
+    def slow_create(*args):
+        creating.set()
+        time.sleep(0.5)
+        return create(*args)
+
+    runtime._create = slow_create
+
+    async def scenario():
+        spec = {"image": IMAGE, "command": ["sleep", "300"], "max_runtime_s": 300}
+        task = asyncio.create_task(runtime.run(job_id, 1, spec, None))
+        await asyncio.to_thread(creating.wait, 20)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 20)
+
+    asyncio.run(scenario())
+    assert containers_for(client, job_id) == []
+
+
+def test_leftovers_are_removed_but_only_this_hosts(client):
+    """An agent that was killed can't stop its jobs. The next one does."""
+    mine, other = f"host-{uuid.uuid4()}", f"host-{uuid.uuid4()}"
+    spec = {"image": IMAGE, "command": ["sleep", "300"]}
+    made = []
+    try:
+        for host in (mine, other):
+            container = MarketplaceRuntime(FakeBackend(), client, host)._create("job", 1, spec)
+            made.append(container)
+            container.start()
+        assert MarketplaceRuntime(FakeBackend(), client, mine).remove_leftovers() == 1
+        with pytest.raises(docker.errors.NotFound):
+            made[0].reload()
+        made[1].reload()
+        assert made[1].status == "running"
+    finally:
+        for container in made:
+            with contextlib.suppress(docker.errors.NotFound):
+                container.remove(force=True)

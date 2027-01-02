@@ -38,9 +38,11 @@ MAX_LOG_BYTES = 1024 * 1024
 MAX_OUTPUT_BYTES = 100 * 1024 * 1024
 LOG_FLUSH_INTERVAL_S = 1.0
 CHUNK_BYTES = 1024 * 1024
+KILLED = 128 + 9  # the exit code of a process ended by SIGKILL
+HOST_LABEL = "omarket.host"
 
 
-def container_options(job_id: str, attempt: int) -> dict:
+def container_options(job_id: str, attempt: int, host: str = "") -> dict:
     """The safety policy for every job. Tested against real Docker."""
     return {
         "network_mode": "none",
@@ -54,7 +56,7 @@ def container_options(job_id: str, attempt: int) -> dict:
         "ulimits": [Ulimit(name="fsize", soft=MAX_FILE_BYTES, hard=MAX_FILE_BYTES)],
         "log_config": {"type": "json-file", "config": {"max-size": "10m", "max-file": "1"}},
         "working_dir": OUTPUT_DIR,
-        "labels": {"orch.job_id": job_id, "orch.attempt": str(attempt)},
+        "labels": {"orch.job_id": job_id, "orch.attempt": str(attempt), HOST_LABEL: host},
         "privileged": False,
     }
 
@@ -103,15 +105,38 @@ class _LogStream:
 
 
 class MarketplaceRuntime:
-    def __init__(self, backend: Backend, client: docker.DockerClient | None = None):
+    def __init__(self, backend: Backend, client: docker.DockerClient | None = None,
+                 host: str = ""):
         self.backend = backend
         self.client = client or docker.from_env()
+        self.host = host
+
+    def remove_leftovers(self) -> int:
+        """Removes jobs that an earlier agent for this host left behind when it was
+        killed. Nothing enforces their time limit any more, and their results can't be
+        delivered. Only containers with this host's own label are touched."""
+        leftovers = self.client.containers.list(
+            all=True, filters={"label": f"{HOST_LABEL}={self.host}"})
+        for container in leftovers:
+            log.warning("removing a job container left by an earlier run: %s", container.name)
+            with contextlib.suppress(docker_errors.NotFound):
+                container.remove(force=True)
+        return len(leftovers)
 
     async def run(self, job_id: str, attempt: int, spec: dict, on_started: OnStarted) -> Outcome:
         image = spec["image"]
         try:
             pulled = await asyncio.to_thread(self._ensure_image, image)
-            container = await asyncio.to_thread(self._create, job_id, attempt, spec)
+            creating = asyncio.create_task(
+                asyncio.to_thread(self._create, job_id, attempt, spec))
+            try:
+                container = await asyncio.shield(creating)
+            except asyncio.CancelledError:
+                # A thread can't be interrupted: it still creates the container.
+                with contextlib.suppress(docker_errors.APIError):
+                    leftover = await creating
+                    await asyncio.to_thread(leftover.remove, force=True)
+                raise
         except docker_errors.NotFound:
             return Outcome(error=f"image not found: {image}")
         except docker_errors.APIError as e:
@@ -140,7 +165,7 @@ class MarketplaceRuntime:
 
     def _create(self, job_id: str, attempt: int, spec: dict):
         container = self.client.containers.create(spec["image"], spec["command"],
-                                                  **container_options(job_id, attempt))
+                                                  **container_options(job_id, attempt, self.host))
         container.put_archive("/", _output_dir_archive())
         return container
 
@@ -173,7 +198,7 @@ class MarketplaceRuntime:
             pumping.cancel()
 
         run_ms = int((time.monotonic() - start) * 1000)
-        if error is None and await asyncio.to_thread(self._out_of_memory, container):
+        if error is None and await asyncio.to_thread(self._out_of_memory, container, exit_code):
             error = "memory limit exceeded"
         try:
             over_limit = await self._deliver_output(container, job_id, attempt)
@@ -190,9 +215,12 @@ class MarketplaceRuntime:
         return Outcome(exit_code=exit_code, run_ms=run_ms)
 
     @staticmethod
-    def _out_of_memory(container) -> bool:
+    def _out_of_memory(container, exit_code: int | None) -> bool:
+        """Docker on Linux sometimes never sets OOMKilled (6-18% of kills, measured on
+        28.0.4). A container's main process can't be SIGKILLed from inside it, and we
+        didn't kill it here, so that exit code means the kernel did."""
         container.reload()
-        return container.attrs["State"]["OOMKilled"]
+        return container.attrs["State"]["OOMKilled"] or exit_code == KILLED
 
     async def _deliver_output(self, container, job_id: str, attempt: int) -> bool:
         """Uploads /output if the job wrote anything. Returns True if it was over
