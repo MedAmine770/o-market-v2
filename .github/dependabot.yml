@@ -1,0 +1,25 @@
+# Keeps the pinned versions moving. Updates are grouped, so a week is a few pull
+# requests and not dozens, and each one passes the same checks as any change.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: npm
+    directories: [/web, /e2e]
+    schedule: { interval: weekly }
+    groups:
+      npm: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directories: [/web, /backend, /agent]
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: pip
+    directories: [/backend, /agent]
+    schedule: { interval: weekly }
+    groups:
+      python: { patterns: ["*"], update-types: [minor, patch] }

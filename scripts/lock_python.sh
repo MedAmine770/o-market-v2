@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Regenerates the hash-checked Python lock files after changing a pyproject.toml.
+# CI and the images install from these, so a package can't change under a version.
+#
+#   pip install uv && scripts/lock_python.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# The engine release the agent builds on. Keep it in step with agent/Dockerfile.
+ENGINE_COMMIT=769a1c42e9ffbaa09aa2a5d885e9126dc8d6be86  # v0.2.0
+# Used to build our own packages, so it is locked like everything else.
+BUILD_TOOL='setuptools==80.9.0'
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+echo "$BUILD_TOOL" > "$tmp/build.in"
+echo "orch-worker @ git+https://github.com/MedAmine770/orchestration-platform@$ENGINE_COMMIT#subdirectory=worker" \
+    | tee agent/engine.txt > "$tmp/engine.txt"
+
+lock() {  # lock OUTPUT ARGS...
+    local output=$1
+    shift
+    uv pip compile --quiet --universal --generate-hashes --python-version 3.12 --no-annotate \
+        --custom-compile-command scripts/lock_python.sh --output-file "$output" "$@" "$tmp/build.in"
+}
+lock backend/requirements.lock backend/pyproject.toml
+lock backend/requirements-test.lock --extra test backend/pyproject.toml
+# A Git commit can't carry a hash, so CI installs the engine separately, by commit.
+agent=(--overrides "$tmp/engine.txt" --no-emit-package orch-worker agent/pyproject.toml)
+lock agent/requirements.lock "${agent[@]}"
+lock agent/requirements-test.lock --extra test "${agent[@]}"
