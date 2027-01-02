@@ -22,9 +22,6 @@ x-demo-host: &demo-host
   depends_on:
     secrets-init: { condition: service_completed_successfully }
     web: { condition: service_healthy }
-  volumes:
-    - /var/run/docker.sock:/var/run/docker.sock
-    - demo-host-secrets:/run/omarket:ro
   # Root because of the socket, as in the engine: a non-root user with socket
   # access would be no safer. The agent's own exit codes mean retrying is
   # pointless, so never restart (orchestration-platform DESIGN.md §4.2).
@@ -34,6 +31,9 @@ x-demo-host: &demo-host
 services:
   # Generates each secret once, so that nothing secret is committed and
   # `docker compose up` needs no setup. `down -v` discards them.
+  #
+  # Only this container sees the originals. Each service gets a volume with a copy
+  # of just the secrets it uses, which only its own user can read.
   secrets-init:
     image: alpine:3.20
     network_mode: none
@@ -41,16 +41,41 @@ services:
       - private-secrets:/private
       - worker-secrets:/worker
       - demo-host-secrets:/demo
+      - postgres-secrets:/for/postgres
+      - coordinator-secrets:/for/coordinator
+      - backend-secrets:/for/backend
+      - demo-host-1-secrets:/for/demo-host-1
+      - demo-host-2-secrets:/for/demo-host-2
     command:
       - sh
       - -c
       - |
         set -eu
+        umask 077
         for file in /private/database_password /worker/cluster_token \
                     /demo/demo-host-1 /demo/demo-host-2; do
-          [ -s "$$file" ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$$file"
-          chmod 444 "$$file"
+          if [ ! -s "$$file" ]; then
+            head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$$file.new"
+            mv "$$file.new" "$$file"
+          fi
+          chmod 400 "$$file"
         done
+        give() {  # give UID ORIGINAL COPY
+          mkdir -p "$$(dirname "/for/$$3")"
+          chmod 755 "$$(dirname "/for/$$3")"
+          cp "$$2" "/for/$$3.new"
+          chown "$$1" "/for/$$3.new"
+          chmod 400 "/for/$$3.new"
+          mv "/for/$$3.new" "/for/$$3"
+        }
+        give 70 /private/database_password postgres/database_password
+        give 1000 /worker/cluster_token coordinator/cluster_token
+        give 10001 /private/database_password backend/database_password
+        give 10001 /worker/cluster_token backend/cluster_token
+        give 10001 /demo/demo-host-1 backend/demo-hosts/demo-host-1
+        give 10001 /demo/demo-host-2 backend/demo-hosts/demo-host-2
+        give 0 /demo/demo-host-1 demo-host-1/token
+        give 0 /demo/demo-host-2 demo-host-2/token
 
   web:
     build: ./web
@@ -67,14 +92,12 @@ services:
       DATABASE_URL: postgresql://omarket@postgres:5432/omarket
       DATABASE_PASSWORD_FILE: /run/omarket/database_password
       COORDINATOR_ADMIN_URL: http://coordinator:8081
-      CLUSTER_TOKEN_FILE: /run/omarket-worker/cluster_token
-      DEMO_HOST_TOKENS_DIR: /run/omarket-demo-hosts
+      CLUSTER_TOKEN_FILE: /run/omarket/cluster_token
+      DEMO_HOST_TOKENS_DIR: /run/omarket/demo-hosts
       # Where a host on this machine finds the site, from inside its container.
       PUBLIC_AGENT_URL: http://host.docker.internal:${WEB_PORT:-8000}
     volumes:
-      - private-secrets:/run/omarket:ro
-      - worker-secrets:/run/omarket-worker:ro
-      - demo-host-secrets:/run/omarket-demo-hosts:ro
+      - backend-secrets:/run/omarket:ro
       - blobs:/var/lib/omarket/blobs
     depends_on:
       secrets-init: { condition: service_completed_successfully }
@@ -88,7 +111,7 @@ services:
       POSTGRES_DB: omarket
       POSTGRES_PASSWORD_FILE: /run/omarket/database_password
     volumes:
-      - private-secrets:/run/omarket:ro
+      - postgres-secrets:/run/omarket:ro
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U omarket -d omarket"]
@@ -106,7 +129,7 @@ services:
     command: ["--port", "8080", "--admin-port", "8081",
               "--token-file", "/run/omarket/cluster_token", "--db", "/var/lib/orch/orch.db"]
     volumes:
-      - worker-secrets:/run/omarket:ro
+      - coordinator-secrets:/run/omarket:ro
       - coordinator-data:/var/lib/orch
     depends_on:
       secrets-init: { condition: service_completed_successfully }
@@ -116,11 +139,17 @@ services:
   # machine would, each with its own host token.
   demo-host-1:
     <<: *demo-host
-    command: [--server, "http://web:8000", --slots, "2", --token-file, /run/omarket/demo-host-1]
+    command: [--server, "http://web:8000", --slots, "2", --token-file, /run/omarket/token]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - demo-host-1-secrets:/run/omarket:ro
 
   demo-host-2:
     <<: *demo-host
-    command: [--server, "http://web:8000", --slots, "2", --token-file, /run/omarket/demo-host-2]
+    command: [--server, "http://web:8000", --slots, "2", --token-file, /run/omarket/token]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - demo-host-2-secrets:/run/omarket:ro
 
   prometheus:
     image: prom/prometheus:v3.5.0
@@ -158,6 +187,11 @@ volumes:
   private-secrets:
   worker-secrets:
   demo-host-secrets:
+  postgres-secrets:
+  coordinator-secrets:
+  backend-secrets:
+  demo-host-1-secrets:
+  demo-host-2-secrets:
   postgres-data:
   blobs:
   coordinator-data:
