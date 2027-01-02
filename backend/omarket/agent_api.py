@@ -9,6 +9,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+from psycopg import AsyncConnection
 from pydantic import BaseModel
 
 from .auth import token_hash
@@ -47,6 +48,15 @@ async def _authorize_attempt(request: Request, host: dict, orch_job_id: str, att
     return UUID(remote["idempotency_key"])
 
 
+async def _lock_open_job(conn: AsyncConnection, job_id: UUID) -> None:
+    """Refuses anything that arrives after a job was settled. The row lock makes this
+    and settlement take turns, so results can't change once credits have moved."""
+    row = await (await conn.execute(
+        "SELECT 1 FROM jobs WHERE id = %s AND settled_at IS NULL FOR UPDATE", (job_id,))).fetchone()
+    if row is None:
+        raise HTTPException(409, "This job is already settled.")
+
+
 @router.post("/register")
 async def register(request: Request, host: dict = Depends(require_host)) -> dict:
     """Gives an agent what it needs to join the cluster. The coordinator has one
@@ -62,7 +72,9 @@ async def append_logs(orch_job_id: str, attempt: int, offset: int, request: Requ
     if len(data) > MAX_LOG_BYTES:
         raise HTTPException(413, "Too many logs.")
     try:
-        return {"size": request.app.state.blobs.append_logs(job_id, attempt, offset, data)}
+        async with request.app.state.pool.connection() as conn, conn.transaction():
+            await _lock_open_job(conn, job_id)
+            return {"size": request.app.state.blobs.append_logs(job_id, attempt, offset, data)}
     except LogGap as gap:
         raise HTTPException(409, {"size": gap.size}) from None
     except TooLarge:
@@ -73,7 +85,9 @@ async def append_logs(orch_job_id: str, attempt: int, offset: int, request: Requ
 async def put_output(orch_job_id: str, attempt: int, request: Request,
                      host: dict = Depends(require_host)) -> dict:
     job_id = await _authorize_attempt(request, host, orch_job_id, attempt)
-    blobs = request.app.state.blobs
+    pool, blobs = request.app.state.pool, request.app.state.blobs
+    async with pool.connection() as conn, conn.transaction():
+        await _lock_open_job(conn, job_id)  # before reading up to 100 MiB for nothing
     tmp = blobs.open_output_upload(job_id, attempt)
     size = 0
     try:
@@ -83,7 +97,9 @@ async def put_output(orch_job_id: str, attempt: int, request: Request,
                 if size > MAX_OUTPUT_BYTES:
                     raise HTTPException(413, "Output is too large.")
                 f.write(chunk)
-        os.replace(tmp, blobs.output_path(job_id, attempt))
+        async with pool.connection() as conn, conn.transaction():
+            await _lock_open_job(conn, job_id)
+            os.replace(tmp, blobs.output_path(job_id, attempt))
     finally:
         tmp.unlink(missing_ok=True)
     return {"size": size}
@@ -97,7 +113,8 @@ async def seal(orch_job_id: str, attempt: int, body: SealIn, request: Request,
     job_id = await _authorize_attempt(request, host, orch_job_id, attempt)
     path = request.app.state.blobs.output_path(job_id, attempt)
     output_bytes = path.stat().st_size if path.exists() else None
-    async with request.app.state.pool.connection() as conn:
+    async with request.app.state.pool.connection() as conn, conn.transaction():
+        await _lock_open_job(conn, job_id)
         await conn.execute(
             "INSERT INTO job_attempts (job_id, attempt, logs_truncated, output_bytes) "
             "VALUES (%s, %s, %s, %s) ON CONFLICT (job_id, attempt) DO UPDATE SET "

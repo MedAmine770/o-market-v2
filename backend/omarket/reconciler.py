@@ -8,6 +8,7 @@ Only one reconciler runs, because there is only one backend process.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
 from dataclasses import dataclass
@@ -26,6 +27,9 @@ log = logging.getLogger("omarket.reconciler")
 
 TERMINAL = {"succeeded", "failed", "lost", "cancelled"}
 WAITING = {"pending_submit", "queued", "unschedulable"}
+MAX_REASON_CHARS = 500
+MAX_RETRY_DELAY_S = 300
+FAILURES_BEFORE_ERROR = 5
 
 
 @dataclass(frozen=True)
@@ -52,16 +56,93 @@ def decide(state: str, reason: str, started: bool, sealed: bool, elapsed_s: floa
     return Decision(state if state != "succeeded" else "failed", reason, 0)
 
 
+def clean_text(text: str) -> str:
+    """Text that came from a host, as one short line that Postgres can store."""
+    return "".join(c if c.isprintable() else " " for c in text[:MAX_REASON_CHARS])
+
+
 async def reconcile_once(pool: AsyncConnectionPool, coordinator: CoordinatorClient,
                          settings: Settings) -> None:
+    """One pass. A job that fails is retried later on its own, never in the way of others."""
     async with pool.connection() as conn:
         jobs = await (await conn.execute(
-            "SELECT * FROM jobs WHERE settled_at IS NULL ORDER BY created_at")).fetchall()
+            "SELECT * FROM jobs WHERE settled_at IS NULL "
+            "AND (retry_after IS NULL OR retry_after <= now()) ORDER BY created_at")).fetchall()
     for job in jobs:
         try:
-            await _reconcile_job(pool, coordinator, settings, job)
-        except httpx.HTTPError as e:  # the coordinator is down: try again next pass
-            log.warning("job %s: coordinator unavailable: %s", job["id"], e)
+            if _overdue(job, settings):
+                await _give_up(pool, coordinator, job)
+            else:
+                await _reconcile_job(pool, coordinator, settings, job)
+                if job["settle_failures"]:
+                    await _clear_failures(pool, job["id"])
+        except Exception as e:  # noqa: BLE001 - whatever it is, the other jobs go on
+            if _is_outage(e):  # not this job's fault: try again next pass
+                log.warning("job %s: coordinator unavailable: %s", job["id"], e)
+            else:
+                # Raises if the database is down, which ends the pass.
+                await _record_failure(pool, job, e)
+
+
+def _is_outage(error: Exception) -> bool:
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500
+    return isinstance(error, httpx.TransportError)
+
+
+def _overdue(job: dict, settings: Settings) -> bool:
+    now = datetime.now(UTC)
+    if (now - job["created_at"]).total_seconds() > settings.escrow_limit_s:
+        return True
+    failing_since = job["failing_since"]
+    return (failing_since is not None
+            and (now - failing_since).total_seconds() > settings.settle_failing_limit_s)
+
+
+async def _record_failure(pool: AsyncConnectionPool, job: dict, error: Exception) -> None:
+    failures = job["settle_failures"] + 1
+    delay = min(MAX_RETRY_DELAY_S, 2 ** min(failures - 1, 10))
+    level = logging.ERROR if failures >= FAILURES_BEFORE_ERROR else logging.WARNING
+    log.log(level, "job %s: failed %d time(s) in a row, next try in %d s",
+            job["id"], failures, delay, exc_info=error)
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE jobs SET settle_failures = %s, failing_since = coalesce(failing_since, now()), "
+            "retry_after = now() + make_interval(secs => %s) WHERE id = %s AND settled_at IS NULL",
+            (failures, delay, job["id"]))
+
+
+async def _clear_failures(pool: AsyncConnectionPool, job_id: UUID) -> None:
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE jobs SET settle_failures = 0, failing_since = NULL, "
+                           "retry_after = NULL WHERE id = %s", (job_id,))
+
+
+async def _give_up(pool: AsyncConnectionPool, coordinator: CoordinatorClient, job: dict) -> None:
+    """Returns a job's credits when it can't be settled normally. Uses nothing but our own
+    job row, so whatever is wrong with the coordinator's record can't get in the way.
+    The key is the one every settlement uses, so credits still move only once."""
+    if job["orch_job_id"] is not None:
+        with contextlib.suppress(httpx.HTTPError):  # so a host doesn't work for nothing
+            await coordinator.cancel(job["orch_job_id"])
+    async with pool.connection() as conn, conn.transaction():
+        row = await (await conn.execute(
+            "SELECT user_id, hold FROM jobs WHERE id = %s AND settled_at IS NULL FOR UPDATE",
+            (job["id"],))).fetchone()
+        if row is None:
+            return
+        renter = await account_id(conn, row["user_id"])
+        moved = await ledger.post(
+            conn, "job_settle", f"job:{job['id']}:settle",
+            [(ledger.ESCROW, -row["hold"]), (renter, row["hold"])], job_id=job["id"])
+        if not moved:  # settled before, and only the mark was lost: its outcome stands
+            await conn.execute("UPDATE jobs SET settled_at = now() WHERE id = %s", (job["id"],))
+            return
+        await conn.execute(
+            "UPDATE jobs SET state = 'lost', cost = 0, ended_at = now(), settled_at = now(), "
+            "reason = 'We could not finish this job, so your credits were returned.' "
+            "WHERE id = %s", (job["id"],))
+    log.error("job %s: gave up and refunded %d credits", job["id"], row["hold"])
 
 
 async def _reconcile_job(pool: AsyncConnectionPool, coordinator: CoordinatorClient,
@@ -89,6 +170,8 @@ async def _reconcile_job(pool: AsyncConnectionPool, coordinator: CoordinatorClie
         await coordinator.cancel(orch_job_id)
 
     remote = await coordinator.get(orch_job_id)
+    if remote is not None:
+        remote = {**remote, "reason": clean_text(remote["reason"])}
     if remote is None:
         # It committed this job before answering us, so its database was lost.
         await _settle(pool, settings, job["id"], "lost", "The job's record was lost.", None)
