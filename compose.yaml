@@ -182,7 +182,7 @@ services:
 
   prometheus:
     <<: *contained
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     networks: [private, ops]
     volumes: ["./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
     ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
