@@ -1,1 +1,1 @@
-orch-worker @ git+https://github.com/MedAmine770/orchestration-platform@769a1c42e9ffbaa09aa2a5d885e9126dc8d6be86#subdirectory=worker
+orch-worker @ git+https://github.com/MedAmine770/orchestration-platform@aac330fd032b91c19533e529de679377b7d571fc#subdirectory=worker

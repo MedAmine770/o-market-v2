@@ -57,7 +57,7 @@ scripts/mutation_check.py
 # API_DOCS=1 makes a backend you run yourself serve /api/docs.
 
 # Agent, against real Docker
-(cd agent && pip install "orch-worker @ git+https://github.com/MedAmine770/orchestration-platform@v0.2.0#subdirectory=worker" -e ".[test]" && pytest)
+(cd agent && pip install "orch-worker @ git+https://github.com/MedAmine770/orchestration-platform@v0.3.0#subdirectory=worker" -e ".[test]" && pytest)
 
 # Browser, against a running stack
 (cd e2e && npm ci && npx playwright install chromium && RUN_HOST_INSTALL=1 npx playwright test)

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # The engine release the agent builds on. Keep it in step with agent/Dockerfile.
-ENGINE_COMMIT=769a1c42e9ffbaa09aa2a5d885e9126dc8d6be86  # v0.2.0
+ENGINE_COMMIT=aac330fd032b91c19533e529de679377b7d571fc  # v0.3.0
 # Used to build our own packages, so it is locked like everything else.
 BUILD_TOOL='setuptools==80.9.0'
 
