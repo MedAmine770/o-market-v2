@@ -54,6 +54,8 @@ scripts/smoke.sh     # the whole stack; deletes its volumes before and afterward
 (cd backend && python -m venv .venv && .venv/bin/pip install -e ".[test]" && .venv/bin/pytest)
 scripts/mutation_check.py
 
+# API_DOCS=1 makes a backend you run yourself serve /api/docs.
+
 # Agent, against real Docker
 (cd agent && pip install "orch-worker @ git+https://github.com/MedAmine770/orchestration-platform@v0.2.0#subdirectory=worker" -e ".[test]" && pytest)
 

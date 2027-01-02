@@ -119,6 +119,24 @@ expect "the backend publishes no ports" no_published_ports backend
 expect "Postgres publishes no ports" no_published_ports postgres
 expect "the worker port itself serves no REST" worker_port_has_no_rest
 
+echo "--- what browsers are told, and what the proxy refuses"
+headers=$(curl -fsS -D - -o /dev/null "$SITE/" | tr -d '\r')
+has_header() { grep -qi "^$1" <<<"$headers"; }
+expect "only the site's own scripts may run" has_header "content-security-policy: default-src 'none'; script-src 'self';"
+expect "the site can't be framed" has_header "x-frame-options: DENY"
+expect "content types aren't guessed" has_header "x-content-type-options: nosniff"
+expect "API docs are off" status_is 404 GET "$SITE/api/docs"
+expect "the API schema is off" status_is 404 GET "$SITE/api/openapi.json"
+status_of_body() {  # status_of_body BYTES PATH: POSTs a JSON string of that size
+    { printf '"'; head -c "$(($1 - 2))" /dev/zero | tr '\0' x; printf '"'; } \
+        | curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+            --data-binary @- "$SITE$2"
+}
+expect "a 128 KiB request is read" equals "$(status_of_body 131072 /api/auth/login)" 422
+expect "a larger one is refused" equals "$(status_of_body 131073 /api/auth/login)" 413
+expect "a 16 KiB agent request is read" equals "$(status_of_body 16384 /agent/jobs/x/attempts/1/seal)" 401
+expect "a larger one is refused" equals "$(status_of_body 16385 /agent/jobs/x/attempts/1/seal)" 413
+
 echo "--- a host can reach the proxy and nothing else"
 expect "a host reaches the proxy" host_can_reach web 8000
 expect "a host cannot reach the coordinator" host_cannot_reach coordinator 8080
@@ -160,6 +178,19 @@ expect "its output file downloads" output_has_the_file
 cost=$(api "$SITE/api/jobs/$job" | jq .cost)
 expect "it cost at least a credit" test "$cost" -ge 1
 expect "unused credits came back" equals "$(api "$SITE/api/me" | jq .balance)" "$((10000 - cost))"
+
+big_script='import os
+print("x" * (2 << 20))
+with open("big.bin", "wb") as f:
+    for _ in range(99): f.write(os.urandom(1 << 20))'
+job=$(jq -n --arg s "$big_script" '{kind: "python", script: $s, max_runtime_s: 120}' \
+    | api "$SITE/api/jobs" -d @- | jq -r .id)
+check "a job with the largest logs and output succeeds" job_is_succeeded
+expect "its 99 MiB file arrives whole" equals \
+    "$(api "$SITE/api/jobs/$job/output" | tar -xO output/big.bin | wc -c | tr -d ' ')" 103809024
+expect "its logs are kept up to 1 MiB" equals \
+    "$(api "$SITE/api/jobs/$job/logs" | wc -c | tr -d ' ')" 1048576
+
 curl -fsS -c "$other" -H 'Content-Type: application/json' "$SITE/api/auth/signup" \
     -d '{"email": "other@example.com", "password": "smoke-password"}' >/dev/null
 expect "another user can't see it" equals \

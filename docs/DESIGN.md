@@ -367,7 +367,7 @@ filter restarts by exit code, so an agent wouldn't return after a reboot. Revert
 | Host touches another host's job | Token → node binding (O2), `Jobs::fence`, manifest check | |
 | Internet reaches the coordinator | Only `/v1/workers` is routed, and it needs a token first | The C++ pre-auth surface: frame parsing up to 64 KiB and the hello timeout. No per-IP connection limit yet |
 | Stolen host token | Revoke, per host | Plain `ws://` and `http://` locally, so TLS is required for any real deployment |
-| Browser session attacks | HttpOnly `SameSite=Lax` cookies, same origin, login rate limit, Argon2id | |
+| Browser session attacks | HttpOnly `SameSite=Lax` cookies, same origin, login rate limit, Argon2id. A Content-Security-Policy that runs only the site's own script files, and no framing | |
 | Malicious logs or output | Logs rendered as text. Downloads sent as attachments with `nosniff`. Archives never unpacked on the server | |
 
 **The agent itself is root-equivalent on the host.** It needs the Docker socket to start
@@ -384,6 +384,7 @@ ask it to turn the network on.
 | Logs | 10 MiB | Agent cap, Docker `max-size` | Docker's cap tested |
 | Output | 100 MiB | Agent stops reading the archive at the cap, backend checks again | To build |
 | **Disk during the run** | Best effort only | `fsize` per file, plus a watchdog that kills over the limit | **Can't be strictly enforced on this setup (§2.5).** A job can fill the disk between checks. The watchdog is untested |
+| Request bodies | 128 KiB on `/api`; for agents 1 MiB of logs, 101 MiB of output, 16 KiB otherwise | Caddy, before the backend reads them | Tested at the limits |
 
 Image pulls are also a disk and bandwidth cost to the host (D9).
 

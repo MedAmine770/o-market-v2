@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -87,8 +88,11 @@ def create_app(settings: Settings | None = None,
                 await app.state.coordinator.close()
             await pool.close()
 
-    app = FastAPI(title="O-Market", version=__version__, lifespan=lifespan,
-                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+    # API_DOCS=1 serves them while developing. They tell a stranger every endpoint.
+    docs = os.environ.get("API_DOCS") == "1"
+    app = FastAPI(title="O-Market", version=__version__, lifespan=lifespan, redoc_url=None,
+                  docs_url="/api/docs" if docs else None,
+                  openapi_url="/api/openapi.json" if docs else None)
     app.include_router(auth.router)
     app.include_router(jobs.router)
     app.include_router(hosts.router)
