@@ -26,6 +26,8 @@ from .coordinator import CoordinatorClient
 log = logging.getLogger("omarket.reconciler")
 
 TERMINAL = {"succeeded", "failed", "lost", "cancelled"}
+# The engine's reason when a host never reported a result in time (its DESIGN.md §5.3).
+RUN_DEADLINE = "run deadline exceeded"
 WAITING = {"pending_submit", "queued", "unschedulable"}
 MAX_REASON_CHARS = 500
 MAX_RETRY_DELAY_S = 300
@@ -49,6 +51,9 @@ def decide(state: str, reason: str, started: bool, sealed: bool, elapsed_s: floa
     metered = min(hold, max(1, math.ceil(elapsed_s)) * credits_per_second)
     if state == "cancelled":
         return Decision(state, reason, metered if started else 0)
+    if state == "failed" and reason == RUN_DEADLINE:
+        # The renter never got an outcome, whatever the host delivered before it.
+        return Decision(state, "The host didn't finish in time, so nothing was charged.", 0)
     if state in ("succeeded", "failed") and started:
         if sealed:
             return Decision(state, reason, metered)

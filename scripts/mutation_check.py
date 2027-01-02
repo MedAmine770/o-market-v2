@@ -55,6 +55,8 @@ MUTATIONS = [
      "metered = max(1, math.ceil(elapsed_s)) * credits_per_second"),
     ("a host is paid without delivering results", "omarket/reconciler.py",
      "        if sealed:\n", "        if True:\n"),
+    ("a job ended by the run deadline is charged", "omarket/reconciler.py",
+     'reason == RUN_DEADLINE', 'reason == ""'),
     ("a stale attempt's seal counts", "omarket/reconciler.py",
      'WHERE job_id = %s AND attempt = %s",\n            (job_id, attempt)',
      'WHERE job_id = %s AND attempt > %s",\n            (job_id, 0)'),
