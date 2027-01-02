@@ -2,9 +2,10 @@
 FROM python:3.12.11-slim-bookworm
 
 WORKDIR /app
-COPY pyproject.toml ./
+COPY pyproject.toml requirements.lock ./
 COPY omarket ./omarket
-RUN pip install --no-cache-dir . && useradd --system --uid 10001 omarket \
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
+    && pip install --no-cache-dir --no-deps --no-build-isolation . && useradd --system --uid 10001 omarket \
     && mkdir -p /var/lib/omarket/blobs && chown -R omarket /var/lib/omarket
 
 USER omarket
