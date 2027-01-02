@@ -60,7 +60,9 @@ async def _run(args: argparse.Namespace, token: str, client: docker.DockerClient
         log.info("sharing this machine as %s, %d job(s) at a time", identity["node_id"], args.slots)
         config = Config(url=workers_url(args.server), token=identity["cluster_token"],
                         node_id=identity["node_id"], slots=args.slots, capabilities=capabilities)
-        await run(config, runtime=MarketplaceRuntime(backend, client))
+        runtime = MarketplaceRuntime(backend, client, identity["node_id"])
+        await asyncio.to_thread(runtime.remove_leftovers)
+        await run(config, runtime=runtime)
     except asyncio.CancelledError:
         log.info("signal received; disconnected")
     finally:
