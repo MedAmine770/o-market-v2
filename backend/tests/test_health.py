@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from omarket.app import create_app
@@ -45,3 +46,11 @@ def test_not_ready_when_the_database_is_down_but_still_alive(closed_port_url, co
     assert ready.status_code == 503
     assert ready.json()["checks"] == {"database": False, "coordinator": True}
     assert alive.status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/api/docs", "/api/openapi.json"])
+def test_api_docs_are_off_unless_asked_for(monkeypatch, path):
+    monkeypatch.delenv("API_DOCS", raising=False)
+    assert TestClient(create_app()).get(path).status_code == 404
+    monkeypatch.setenv("API_DOCS", "1")
+    assert TestClient(create_app()).get(path).status_code == 200

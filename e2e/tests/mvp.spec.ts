@@ -10,6 +10,16 @@ import { expect, type Page, test } from "@playwright/test";
 
 const shots = process.env.SCREENSHOTS;
 
+// Anything the Content-Security-Policy blocks, on any page, is a failure.
+const blocked: string[] = [];
+test.beforeEach(({ page }) => {
+  blocked.length = 0;
+  page.on("console", (message) => {
+    if (/Content Security Policy/i.test(message.text())) blocked.push(message.text());
+  });
+});
+test.afterEach(() => expect(blocked).toEqual([]));
+
 async function shot(page: Page, name: string) {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
 }
@@ -183,4 +193,18 @@ test("a machine you install runs a stranger's job and earns credits", async ({ p
     execSync("docker rm -f omarket-host", { stdio: "ignore" });
     execSync("docker compose start demo-host-1 demo-host-2", { cwd: "..", stdio: "ignore" });
   }
+});
+
+test("a script that got into a page as markup can't run", async ({ page }) => {
+  await page.goto("/");
+  const ran = await page.evaluate(async () => {
+    const script = document.createElement("script");
+    script.textContent = "window.injected = true";
+    document.body.append(script);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return "injected" in window;
+  });
+  expect(ran).toBe(false);
+  expect(blocked).toHaveLength(1); // so the check after every test does see violations
+  blocked.length = 0;
 });

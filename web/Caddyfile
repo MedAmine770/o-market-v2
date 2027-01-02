@@ -7,6 +7,38 @@
 }
 
 :8000 {
+	# The site loads only its own files and can't be framed. Nothing inline is
+	# allowed, so text that slipped into a page as markup still couldn't run.
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), geolocation=(), microphone=()"
+		-Server
+	}
+
+	# The largest body each route needs (backend/omarket: a job is at most 48 KiB,
+	# logs 1 MiB, output 100 MiB and refused by the backend itself beyond that).
+	@logs path /agent/jobs/*/attempts/*/logs
+	@output path /agent/jobs/*/attempts/*/output
+	@other_agent {
+		path /agent/*
+		not path /agent/jobs/*/attempts/*/logs /agent/jobs/*/attempts/*/output
+	}
+	request_body /api/* {
+		max_size 128KiB
+	}
+	request_body @logs {
+		max_size 1MiB
+	}
+	request_body @output {
+		max_size 101MiB
+	}
+	request_body @other_agent {
+		max_size 16KiB
+	}
+
 	handle /v1/workers {
 		reverse_proxy coordinator:8080
 	}
