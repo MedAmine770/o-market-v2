@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
+
+from omarket import auth
 
 PY = {"kind": "python", "script": "print('hi')", "max_runtime_s": 60}
 
@@ -38,6 +43,29 @@ def test_duplicate_email_is_refused_case_insensitively(harness):
 ])
 def test_invalid_signup_is_refused(harness, body):
     assert harness.client.post("/api/auth/signup", json=body).status_code == 422
+
+
+def test_a_burst_of_logins_hashes_only_a_few_at_a_time(harness, monkeypatch):
+    lock, running, most = threading.Lock(), 0, 0
+
+    class SlowHasher:
+        def verify(self, stored, password):
+            nonlocal running, most
+            with lock:
+                running += 1
+                most = max(most, running)
+            time.sleep(0.05)
+            with lock:
+                running -= 1
+            raise auth.VerificationError
+
+    monkeypatch.setattr(auth, "_hasher", SlowHasher())
+    body = {"email": "nobody@x.io", "password": "whatever1"}
+    with ThreadPoolExecutor(20) as pool:
+        codes = list(pool.map(
+            lambda _: harness.client.post("/api/auth/login", json=body).status_code, range(20)))
+    assert codes == [401] * 20
+    assert most == auth.MAX_HASHES_AT_ONCE
 
 
 def test_login_and_logout(harness):
