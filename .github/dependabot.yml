@@ -13,16 +13,21 @@ updates:
     groups:
       npm: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: docker
-    directories: [/web, /backend, /agent]
+    directories: [/web, /backend, /agent, /deploy/postgres, /deploy/grafana]
     schedule: { interval: weekly }
-    # New language versions are changes to make on purpose, not updates.
+    # New language versions are changes to make on purpose, not updates. A new major
+    # Postgres can't read the old one's data files.
     ignore:
+      - { dependency-name: postgres, update-types: ["version-update:semver-major"] }
+      - { dependency-name: grafana/grafana, update-types: ["version-update:semver-major"] }
       - { dependency-name: python, update-types: ["version-update:semver-major", "version-update:semver-minor"] }
       - { dependency-name: node, update-types: ["version-update:semver-major"] }
+  - package-ecosystem: gomod
+    directory: /web/caddy
+    schedule: { interval: weekly }
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
-    # A new major Postgres can't read the old one's data files.
     ignore:
       - { dependency-name: "*", update-types: ["version-update:semver-major"] }
   - package-ecosystem: pip

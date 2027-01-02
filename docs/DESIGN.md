@@ -167,11 +167,11 @@ design departs from "never exposed", and D7 records why.
 
 | Component | Job | Where the code lives |
 |---|---|---|
-| `web/` | React app, built and served as static files by Caddy | This repo |
+| `web/` | React app, built and served as static files by Caddy, which is compiled here with current Go and libraries | This repo |
 | `backend/` | Accounts, ledger, job ownership, agent endpoints, coordinator client, reconciler | This repo |
 | `agent/` | Thin package: `MarketplaceDockerRuntime` plus a CLI around `orch_worker.agent.run` | This repo; depends on a pinned `orch-worker` |
 | coordinator, `orch-worker` | The engine | orchestration-platform |
-| Postgres, Prometheus, Grafana | Storage, internal dashboard | Stock images |
+| Postgres, Prometheus, Grafana | Storage, internal dashboard | Stock images; Postgres and Grafana with Alpine's later security updates (`deploy/`) |
 
 Generic scheduling features go in the engine. Anything that knows about credits, uploads
 or marketplace policy stays here.
