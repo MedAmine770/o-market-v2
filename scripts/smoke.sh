@@ -137,6 +137,20 @@ expect "a larger one is refused" equals "$(status_of_body 131073 /api/auth/login
 expect "a 16 KiB agent request is read" equals "$(status_of_body 16384 /agent/jobs/x/attempts/1/seal)" 401
 expect "a larger one is refused" equals "$(status_of_body 16385 /agent/jobs/x/attempts/1/seal)" 413
 
+echo "--- each service holds only its own secrets"
+secrets_of() {  # secrets_of SERVICE: mode, owner and path of each, as its own user sees them
+    compose exec -T "$1" sh -c 'cd /run/omarket && find . -type f | sort | xargs stat -c "%a %u %n"'
+}
+expect "Postgres has the database password" equals "$(secrets_of postgres)" "400 70 ./database_password"
+expect "the coordinator has the worker token" equals "$(secrets_of coordinator)" "400 1000 ./cluster_token"
+expect "the backend has what it checks against" equals "$(secrets_of backend)" \
+    "$(printf '400 10001 ./%s\n' cluster_token database_password demo-hosts/demo-host-1 demo-hosts/demo-host-2)"
+expect "a demo host has its own token" equals "$(secrets_of demo-host-1)" "400 0 ./token"
+secret_hashes() { compose exec -T backend sh -c 'cd /run/omarket && find . -type f | sort | xargs sha256sum'; }
+before=$(secret_hashes)
+compose run --rm --no-deps secrets-init
+expect "starting again keeps the same secrets" equals "$(secret_hashes)" "$before"
+
 echo "--- a host can reach the proxy and nothing else"
 expect "a host reaches the proxy" host_can_reach web 8000
 expect "a host cannot reach the coordinator" host_cannot_reach coordinator 8080

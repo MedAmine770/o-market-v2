@@ -203,7 +203,7 @@ def test_a_job_response_never_reveals_the_host_token(harness):
     owner = harness.user()
     host = harness.host(owner)
     assert host["token"].startswith("omh_")
-    assert host["token"] in host["install_command"]
+    assert host["token"] not in host["install_command"]
     assert host["token"] not in owner.get("/api/hosts").text
     stored = harness.sql("SELECT token_hash FROM hosts")[0]["token_hash"]
     assert host["token"].encode() not in bytes(stored)

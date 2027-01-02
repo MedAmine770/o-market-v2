@@ -334,13 +334,16 @@ with play credits, and listed as a limit.
 
 1. The host signs up and clicks **Add machine**. The token is shown once and only its
    hash is stored.
-2. The host copies one command:
+2. The host copies one command, which asks for the token. The token is never part of a
+   command, so it isn't in the shell's history, `ps` or `docker inspect`:
 
    ```sh
+   docker run --rm -it -v omarket-host:/run/omarket \
+     ghcr.io/medamine770/omarket-agent:<version> --save-token /run/omarket/token &&
    docker run -d --name omarket-host \
-     -v /var/run/docker.sock:/var/run/docker.sock \
-     -e OMARKET_TOKEN=omh_<host id>_<secret> \
-     ghcr.io/medamine770/omarket-agent:<version> --server <url>
+     -v /var/run/docker.sock:/var/run/docker.sock -v omarket-host:/run/omarket:ro \
+     ghcr.io/medamine770/omarket-agent:<version> \
+     --token-file /run/omarket/token --server <url>
    ```
 
 3. The agent connects out, so no ports need opening. The site shows the machine online.
