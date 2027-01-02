@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import logging
 import os
 import signal
@@ -33,6 +34,25 @@ def workers_url(server: str) -> str:
     parts = urlsplit(server.rstrip("/"))
     scheme = "wss" if parts.scheme == "https" else "ws"
     return urlunsplit((scheme, parts.netloc, parts.path + "/v1/workers", "", ""))
+
+
+def save_token(path: Path) -> int:
+    """Asks for the host token and stores it where --token-file can read it."""
+    try:
+        token = getpass.getpass("Host token: ").strip()
+    except EOFError:
+        token = ""
+    if not token.startswith("omh_"):
+        log.error("that isn't a host token: it starts with omh_")
+        return EXIT_CONFIG
+    try:
+        path.unlink(missing_ok=True)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400), "w") as f:
+            f.write(token)
+    except OSError as e:
+        log.error("--save-token: %s", e)
+        return EXIT_CONFIG
+    return 0
 
 
 async def _register(backend: Backend) -> dict:
@@ -74,13 +94,20 @@ def main(argv: list[str] | None = None) -> int:
         prog="omarket-agent",
         description="Shares this machine on O-Market. The host token comes from OMARKET_TOKEN "
                     "or --token-file, never from a flag.")
-    parser.add_argument("--server", required=True, help="the O-Market site's URL")
+    parser.add_argument("--server", help="the O-Market site's URL")
     parser.add_argument("--slots", type=int, default=1, help="concurrent jobs (default: 1)")
     parser.add_argument("--token-file", help="file containing the host token")
+    parser.add_argument("--save-token", metavar="FILE", type=Path,
+                        help="ask for the host token, save it to FILE and exit")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    if args.save_token:
+        return save_token(args.save_token)
+    if not args.server:
+        parser.error("--server is required")
 
     try:
         token = (Path(args.token_file).read_text().strip() if args.token_file

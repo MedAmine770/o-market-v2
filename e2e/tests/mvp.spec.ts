@@ -153,7 +153,10 @@ test("adding a machine shows an install command", async ({ page }) => {
   await page.getByRole("button", { name: "Add machine" }).click();
 
   const install = page.getByTestId("install-command");
-  await expect(install).toContainText("OMARKET_TOKEN=omh_");
+  const token = (await page.getByTestId("host-token").textContent())!;
+  expect(token).toMatch(/^omh_/);
+  await expect(install).toContainText("docker run");
+  await expect(install).not.toContainText(token);
   await expect(page.getByTestId("host-status")).toHaveText("Offline");
   await shot(page, "8-add-machine");
 
@@ -166,12 +169,15 @@ test("a machine you install runs a stranger's job and earns credits", async ({ p
   await page.getByRole("link", { name: "Share a machine" }).click();
   await page.getByLabel("Machine name").fill("My laptop");
   await page.getByRole("button", { name: "Add machine" }).click();
-  const command = (await page.getByTestId("install-command").textContent())!;
+  const token = (await page.getByTestId("host-token").textContent())!;
+  // There's no terminal here, so the token is piped in where a person would paste it.
+  const command = (await page.getByTestId("install-command").textContent())!.replace(" -it ", " -i ");
 
   // With the demo hosts stopped, this machine is the only place a job can go.
   execSync("docker compose stop demo-host-1 demo-host-2", { cwd: "..", stdio: "ignore" });
   try {
-    execSync(command, { stdio: "pipe" });
+    execSync(command, { input: `${token}\n`, stdio: "pipe" });
+    expect(execSync("docker inspect omarket-host").toString()).not.toContain(token);
     await expect(page.getByTestId("host-status")).toHaveText("Online, waiting for jobs", { timeout: 30_000 });
     await shot(page, "9-machine-online");
 
@@ -190,7 +196,7 @@ test("a machine you install runs a stranger's job and earns credits", async ({ p
     execSync("docker rm -f omarket-host", { stdio: "ignore" });
     await expect(page.getByTestId("host-status")).toHaveText("Offline", { timeout: 15_000 });
   } finally {
-    execSync("docker rm -f omarket-host", { stdio: "ignore" });
+    execSync("docker rm -f omarket-host; docker volume rm -f omarket-host", { stdio: "ignore" });
     execSync("docker compose start demo-host-1 demo-host-2", { cwd: "..", stdio: "ignore" });
   }
 });

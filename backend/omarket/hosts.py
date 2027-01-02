@@ -19,11 +19,16 @@ class HostIn(BaseModel):
     name: str
 
 
-def install_command(settings, token: str) -> str:
+def install_command(settings) -> str:
+    """Asks for the token, so that it isn't in the command: a command stays in the
+    shell's history, and its options are visible in `ps` and `docker inspect`."""
     return (
+        f"docker run --rm -it -v omarket-host:/run/omarket {settings.agent_image} "
+        "--save-token /run/omarket/token && "
         "docker run -d --name omarket-host --add-host=host.docker.internal:host-gateway "
-        "-v /var/run/docker.sock:/var/run/docker.sock "
-        f"-e OMARKET_TOKEN={token} {settings.agent_image} --server {settings.public_agent_url}"
+        "-v /var/run/docker.sock:/var/run/docker.sock -v omarket-host:/run/omarket:ro "
+        f"{settings.agent_image} --token-file /run/omarket/token "
+        f"--server {settings.public_agent_url}"
     )
 
 
@@ -44,7 +49,7 @@ async def add_host(body: HostIn, request: Request, user: dict = Depends(require_
         host = await insert_host(conn, user["id"], name, token)
     # The token is shown here once. Only its hash is stored.
     return {"id": host["id"], "name": host["name"], "token": token,
-            "install_command": install_command(request.app.state.settings, token)}
+            "install_command": install_command(request.app.state.settings)}
 
 
 @router.get("/hosts")

@@ -2,13 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api, formatTime, type Host, type HostJob, stateLabel } from "../api";
 
-type NewHost = { id: string; name: string; install_command: string };
+type NewHost = { id: string; name: string; token: string; install_command: string };
 
 export function HostingPage() {
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [added, setAdded] = useState<NewHost | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"command" | "token" | null>(null);
   const hosts = useQuery({
     queryKey: ["hosts"],
     queryFn: () => api<{ hosts: Host[] }>("/hosts"),
@@ -23,7 +23,7 @@ export function HostingPage() {
     mutationFn: () => api<NewHost>("/hosts", { method: "POST", body: { name } }),
     onSuccess: (host) => {
       setAdded(host);
-      setCopied(false);
+      setCopied(null);
       setName("");
       client.invalidateQueries({ queryKey: ["hosts"] });
     },
@@ -34,9 +34,9 @@ export function HostingPage() {
     add.mutate();
   }
 
-  async function copy() {
-    await navigator.clipboard.writeText(added!.install_command);
-    setCopied(true);
+  async function copy(what: "command" | "token") {
+    await navigator.clipboard.writeText(what === "token" ? added!.token : added!.install_command);
+    setCopied(what);
   }
 
   const earned = hosts.data?.hosts.reduce((sum, host) => sum + host.earned, 0) ?? 0;
@@ -64,19 +64,26 @@ export function HostingPage() {
       {added && (
         <section className="install">
           <h2>Install on {added.name}</h2>
-          <p>Run this once in a terminal on that machine. It needs Docker. This is the only time the command is shown.</p>
+          <p>Run this once in a terminal on that machine. It needs Docker.</p>
           <pre className="logs" data-testid="install-command" tabIndex={0}>
             {added.install_command}
           </pre>
-          <button className="button" onClick={copy}>
-            {copied ? "Copied" : "Copy command"}
+          <button className="button" onClick={() => copy("command")}>
+            {copied === "command" ? "Copied" : "Copy command"}
+          </button>
+          <p>It asks for this machine's token, and hides it as you paste. This is the only time the token is shown.</p>
+          <pre className="logs" data-testid="host-token" tabIndex={0}>
+            {added.token}
+          </pre>
+          <button className="button" onClick={() => copy("token")}>
+            {copied === "token" ? "Copied" : "Copy token"}
           </button>
           <h3>What this gives access to</h3>
           <p className="hint">
             The agent controls Docker on your machine, which amounts to full control of it. Jobs run in containers with no
             internet, as an unprivileged user, with limits on CPU, memory and time. Containers aren't a perfect barrier, so
             only share a machine that doesn't hold anything you can't afford to lose. To stop sharing, run{" "}
-            <code>docker rm -f omarket-host</code>.
+            <code>docker rm -f omarket-host && docker volume rm omarket-host</code>.
           </p>
         </section>
       )}
