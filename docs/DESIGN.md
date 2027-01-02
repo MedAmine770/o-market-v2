@@ -242,6 +242,15 @@ A single loop in the backend handles every job that isn't terminal:
   grace period, mark `lost` and refund.
 - **Waiting too long** (`queued` or `unschedulable` past a limit, default 15 min):
   cancel and refund.
+- **One job fails** for a reason of its own: it is retried after 1 s, then 2 s, and so on
+  up to 5 min, while every other job carries on. An unreachable coordinator isn't the
+  job's fault and doesn't count.
+- **Credits never stay in escrow for good.** After an hour of failures in a row, or 24 h
+  after submission whatever the reason, the job is marked `lost` and refunded in full,
+  using only our own database. The settlement key is the same one, so credits still move
+  once. A host that did the work then goes unpaid, which is preferred to guessing.
+- **Nothing is accepted after settlement**: logs, output and seals take the job's row lock
+  and are refused once it is settled.
 
 | Crash point | What happens on restart |
 |---|---|

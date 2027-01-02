@@ -40,6 +40,11 @@ class JobIn(BaseModel):
     max_runtime_s: int = Field(60, ge=1, le=3600)
 
 
+def _storable(text: str) -> bool:
+    """Postgres can't store NUL, and JSON can carry half of a surrogate pair."""
+    return "\x00" not in text and text == text.encode(errors="ignore").decode()
+
+
 def _resolve_spec(body: JobIn, settings) -> tuple[str, list[str]]:
     if body.kind == "python":
         if not body.script or not body.script.strip():
@@ -52,6 +57,8 @@ def _resolve_spec(body: JobIn, settings) -> tuple[str, list[str]]:
         if not body.command or not any(arg.strip() for arg in body.command):
             raise HTTPException(422, "Enter a command to run.")
         image, command = body.image, body.command
+    if not all(_storable(arg) for arg in command):
+        raise HTTPException(422, "The job contains characters that can't be stored.")
     if len(json.dumps(command)) > MAX_SPEC_BYTES:
         raise HTTPException(422, f"The job is too large (limit {MAX_SPEC_BYTES // 1024} KiB).")
     return image, command
