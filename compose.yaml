@@ -51,7 +51,7 @@ services:
     <<: *contained
     cap_add: [CHOWN]  # to give each copy to its reader
     restart: "no"
-    image: alpine:3.20
+    image: alpine:3.25
     network_mode: none
     volumes:
       - private-secrets:/private
