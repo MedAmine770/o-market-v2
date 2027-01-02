@@ -1,0 +1,17 @@
+[
+  {"image": "omarket-web", "package": "github.com/klauspost/compress", "until": "2027-01-31", "why": "compiled into Caddy 2.11.9, the latest release"},
+  {"image": "omarket-web", "package": "golang.org/x/net", "until": "2027-01-31", "why": "compiled into Caddy 2.11.9, the latest release"},
+  {"image": "omarket-web", "package": "stdlib", "until": "2027-01-31", "why": "compiled into Caddy 2.11.9, the latest release"},
+  {"image": "prom/prometheus", "package": "golang.org/x/net", "until": "2027-01-31", "why": "compiled into the latest release; reachable only by the operator"},
+  {"image": "prom/prometheus", "package": "stdlib", "until": "2027-01-31", "why": "compiled into the latest release; reachable only by the operator"},
+  {"image": "grafana/grafana", "package": "busybox", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
+  {"image": "grafana/grafana", "package": "busybox-binsh", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
+  {"image": "grafana/grafana", "package": "libcrypto3", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
+  {"image": "grafana/grafana", "package": "libssl3", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
+  {"image": "grafana/grafana", "package": "ssl_client", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
+  {"image": "grafana/grafana", "package": "zlib", "until": "2027-01-31", "why": "in the image of the latest 12.x release; reachable only by the operator"},
+  {"image": "postgres", "package": "busybox", "until": "2027-01-31", "why": "in the latest 17.x image; reachable only by our own services"},
+  {"image": "postgres", "package": "busybox-binsh", "until": "2027-01-31", "why": "in the latest 17.x image; reachable only by our own services"},
+  {"image": "postgres", "package": "krb5-libs", "until": "2027-01-31", "why": "in the latest 17.x image; reachable only by our own services"},
+  {"image": "postgres", "package": "ssl_client", "until": "2027-01-31", "why": "in the latest 17.x image; reachable only by our own services"}
+]

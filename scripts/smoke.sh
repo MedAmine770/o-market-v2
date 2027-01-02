@@ -225,8 +225,8 @@ expect "its logs are kept up to 1 MiB" equals \
 
 echo "--- a crashed service comes back by itself"
 crash() {  # kills the service's process from outside, as running out of memory would
-    docker run --rm --pid=host --network none alpine:3.20 \
-        kill -9 "$(docker inspect -f '{{.State.Pid}}' "$(compose ps -q "$1")")"
+    docker run --rm --pid=host --network none --user 0 --entrypoint sh omarket-backend:dev \
+        -c "kill -9 $(docker inspect -f '{{.State.Pid}}' "$(compose ps -q "$1")")"
 }
 both_hosts_connected() {  # asks the coordinator: Prometheus could answer from before the crash
     [ "$(admin_get /v1/nodes | jq '[.nodes[] | select(.health == "alive")] | length')" = 2 ]

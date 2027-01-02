@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 # The engine release the agent builds on. Keep it in step with agent/Dockerfile.
 ENGINE_COMMIT=aac330fd032b91c19533e529de679377b7d571fc  # v0.3.0
 # Used to build our own packages, so it is locked like everything else.
-BUILD_TOOL='setuptools==80.9.0'
+BUILD_TOOL='setuptools==84.1.0'
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -29,3 +29,4 @@ lock backend/requirements-test.lock --extra test backend/pyproject.toml
 agent=(--overrides "$tmp/engine.txt" --no-emit-package orch-worker agent/pyproject.toml)
 lock agent/requirements.lock "${agent[@]}"
 lock agent/requirements-test.lock --extra test "${agent[@]}"
+lock .github/pip-audit.lock .github/pip-audit.txt  # checks the others in CI
