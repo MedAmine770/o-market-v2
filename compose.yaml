@@ -191,7 +191,7 @@ services:
   grafana:
     <<: *contained
     tmpfs: [/tmp, "/var/lib/grafana:uid=472"]
-    image: grafana/grafana:12.1.1
+    image: grafana/grafana:13.4.1
     networks: [private, ops]
     environment:
       # Anonymous and read-only, with no login form: this is the operator's
