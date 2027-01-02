@@ -62,6 +62,24 @@ def test_decide(state, started, sealed, elapsed, expect_state, expect_cost):
     assert (decision.state, decision.cost) == (expect_state, expect_cost)
 
 
+@pytest.mark.parametrize("sealed", [True, False])
+def test_a_job_ended_by_the_run_deadline_costs_nothing(harness, sealed):
+    h = harness
+    renter, owner, host, job_id = setup(h)
+    h.coordinator.run_on(job_id, h.node_id(host))
+    h.reconcile()
+    ran_for(h, job_id, 50)
+    if sealed:
+        seal(h, job_id, 1)
+    h.coordinator.finish(job_id, "failed", None, "run deadline exceeded")
+    h.reconcile()
+    h.reconcile()
+    row = job_row(h, job_id)
+    assert (row["state"], row["cost"]) == ("failed", 0)
+    assert "didn't finish in time" in row["reason"]
+    assert h.balance(renter) == h.balance(owner) == GRANT
+
+
 def test_rate_multiplies_seconds():
     assert decide("succeeded", "", True, True, 3, 100, 5).cost == 15
 

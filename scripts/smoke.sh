@@ -181,7 +181,7 @@ api() { curl -fsS -b "$jar" -c "$jar" -H 'Content-Type: application/json' "$@"; 
 api "$SITE/api/auth/signup" -d '{"email": "smoke@example.com", "password": "smoke-password"}' >/dev/null
 expect "a new account has its signup credits" equals "$(api "$SITE/api/me" | jq .balance)" 10000
 
-script='import socket
+script='import socket  # a-marker-only-in-the-code
 print("hello from the job")
 open("result.txt", "w").write("42")
 try:
@@ -194,6 +194,11 @@ job=$(jq -n --arg s "$script" '{kind: "python", script: $s, max_runtime_s: 120}'
 expect "submitting holds the maximum" equals "$(api "$SITE/api/me" | jq .balance)" 9880
 job_is_succeeded() { [ "$(api "$SITE/api/jobs/$job" | jq -r .state)" = succeeded ]; }
 check "the job succeeds on a demo host" job_is_succeeded
+agent_logs() { compose logs --no-color demo-host-1 demo-host-2; }
+logs_have() { [ "$(agent_logs | grep -c "$1")" -gt 0 ]; }  # not -q: it would break the pipe
+logs_lack() { ! logs_have "$1"; }
+expect "the agents logged that they ran it" logs_have "running python"
+expect "but not its code" logs_lack "a-marker-only-in-the-code"
 
 logs=$(api "$SITE/api/jobs/$job/logs")
 contains() { case "$1" in *"$2"*) return 0;; *) return 1;; esac; }

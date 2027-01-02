@@ -272,6 +272,7 @@ any other attempt is never served or paid for.
 |---|---|---|---|
 | `SUCCEEDED`, output sealed | Succeeded | Metered | Same amount |
 | `FAILED`, exit ≠ 0 or time limit, logs sealed | Failed | Metered (the compute was used) | Same amount |
+| `FAILED`, no result by the run deadline (`max_runtime_s` + 120 s), sealed or not | Failed: "didn't finish in time" | Nothing | Nothing |
 | `FAILED`, image not found or never started | Failed | Nothing | Nothing |
 | Any end state with **no sealed logs from that attempt** | Failed: "no output received" | Nothing | Nothing |
 | `CANCELLED` before `started` | Cancelled | Nothing | Nothing |

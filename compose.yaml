@@ -151,10 +151,11 @@ services:
   # connect to 8080 through the proxy. Neither port is published.
   coordinator:
     <<: *contained
-    image: ghcr.io/medamine770/orch-coordinator:v0.2.0@sha256:6f0df90cc15e5455c4e0ea0b4ea39d376e3e11e9284847e3338efca13a282cd8
+    image: ghcr.io/medamine770/orch-coordinator:v0.3.0@sha256:d192c9a799fbbf35b7b5316edc376f3910adda4e4190cd00e04be608681c1524
     networks: [private]
     command: ["--port", "8080", "--admin-port", "8081",
-              "--token-file", "/run/omarket/cluster_token", "--db", "/var/lib/orch/orch.db"]
+              "--token-file", "/run/omarket/cluster_token", "--db", "/var/lib/orch/orch.db",
+              "--run-grace-s", "120"]  # enough to upload 100 MiB at 7 Mbit/s
     volumes:
       - coordinator-secrets:/run/omarket:ro
       - coordinator-data:/var/lib/orch

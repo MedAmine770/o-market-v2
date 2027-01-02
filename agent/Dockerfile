@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # The engine's worker image, pinned by digest, plus the marketplace runtime.
-FROM ghcr.io/medamine770/orch-worker:v0.2.0@sha256:e96640fb13d6423384297d1f65ddea40938352d119e060360050e47c8ad6645f
+FROM ghcr.io/medamine770/orch-worker:v0.3.0@sha256:44ce8b59dc79828f98a2cf9bf4c444190a9ca667781da100770e2d967ee02cb5
 
 USER root
 WORKDIR /agent
