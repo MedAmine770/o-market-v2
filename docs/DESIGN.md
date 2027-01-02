@@ -391,6 +391,12 @@ ask it to turn the network on.
 
 Image pulls are also a disk and bandwidth cost to the host (D9).
 
+Our own services are limited too (`compose.yaml`): each has a memory and process limit, no
+capabilities, a read-only filesystem and no way to gain privileges, and only the agents
+run as root. A service that crashes is started again; a demo host isn't, because its exit
+codes mean that retrying is pointless. The backend hashes at most four passwords at a time,
+since each hash takes 64 MiB.
+
 ### 8.3 Not defended in v1
 
 Container escapes; hosts reading job contents; forged results; side channels between
