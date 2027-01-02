@@ -25,6 +25,10 @@ updates:
   - package-ecosystem: gomod
     directory: /web/caddy
     schedule: { interval: weekly }
+    # Only Caddy. The rest are the libraries it chose and tested together; one with a
+    # security flaw is updated by hand (see web/Dockerfile), because the image scan fails.
+    allow:
+      - { dependency-name: github.com/caddyserver/caddy/v2 }
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }
