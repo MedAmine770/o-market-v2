@@ -28,6 +28,11 @@ class Settings:
     demo_host_tokens_dir: str | None = None
     reconcile_interval_s: float | None = 0.5  # None: no background work (tests)
     job_wait_timeout_s: int = 900
+    # Credits never stay in escrow longer than this: after either limit the renter gets
+    # everything back (docs/DESIGN.md §5.2). The second is far beyond the longest
+    # possible job, so it only matters when something is broken.
+    settle_failing_limit_s: int = 3600
+    escrow_limit_s: int = 86_400
 
 
 def load_settings() -> Settings:

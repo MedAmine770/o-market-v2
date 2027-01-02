@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -214,3 +216,12 @@ def test_cancel_after_the_end_is_refused(harness):
     harness.coordinator.finish(job["id"], "lost", None)
     harness.reconcile()
     assert user.post(f"/api/jobs/{job['id']}/cancel").status_code == 409
+
+
+def test_a_script_postgres_cannot_store_is_refused(harness):
+    user = harness.user()
+    for script in ("print('\x00')", "print('\ud800')"):
+        body = json.dumps({"kind": "python", "script": script, "max_runtime_s": 5})
+        response = user.post("/api/jobs", content=body, headers={"Content-Type": "application/json"})
+        assert response.status_code == 422, response.text
+    assert harness.balance(user) == 10_000

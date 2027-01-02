@@ -125,6 +125,36 @@ def test_a_job_that_ended_cannot_be_written(harness):
     assert agent(h, host).post(f"/agent/jobs/{orch}/attempts/1/seal", json={}).status_code == 409
 
 
+def test_nothing_is_accepted_once_a_job_is_settled(harness):
+    """Even if the coordinator still shows it running, as after a forced refund."""
+    h = harness
+    renter, host, job_id, orch = running_job(h)
+    a = agent(h, host)
+    a.post(f"/agent/jobs/{orch}/attempts/1/logs?offset=0", content=b"early")
+    h.sql("UPDATE jobs SET settled_at = now() WHERE id = %s", (job_id,))
+    assert a.post(f"/agent/jobs/{orch}/attempts/1/logs?offset=5", content=b"late").status_code == 409
+    assert a.put(f"/agent/jobs/{orch}/attempts/1/output", content=b"late").status_code == 409
+    assert a.post(f"/agent/jobs/{orch}/attempts/1/seal", json={}).status_code == 409
+    assert renter.get(f"/api/jobs/{job_id}/logs").content == b"early"
+    assert not h.app.state.blobs.output_path(job_id, 1).exists()
+    assert h.sql("SELECT count(*) AS n FROM job_attempts")[0]["n"] == 0
+
+
+def test_output_that_finishes_uploading_after_settlement_is_dropped(harness):
+    h = harness
+    _renter, host, job_id, orch = running_job(h)
+
+    def body():
+        yield b"first"
+        h.sql("UPDATE jobs SET settled_at = now() WHERE id = %s", (job_id,))
+        yield b"second"
+
+    response = agent(h, host).put(f"/agent/jobs/{orch}/attempts/1/output", content=body())
+    assert response.status_code == 409
+    folder = h.app.state.blobs.output_path(job_id, 1).parent
+    assert not folder.exists() or list(folder.iterdir()) == []
+
+
 def test_an_unknown_job_is_not_found(harness):
     host = harness.host(harness.user())
     assert agent(harness, host).post("/agent/jobs/nope/attempts/1/seal", json={}).status_code == 404
